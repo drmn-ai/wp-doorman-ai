@@ -8,6 +8,40 @@ final class Schema {
 
 	public const TABLES = array( 'sessions', 'jtis', 'conversations', 'events', 'requests' );
 
+	/** The columns each table must have. A table missing any of them is rebuilt (see the platform's repair). */
+	public const COLUMNS = array(
+		'sessions'      => array( 'id', 'skey', 'client_id', 'sub', 'agent_id', 'ended', 'created_at' ),
+		'jtis'          => array( 'jkey', 'expires' ),
+		'conversations' => array( 'id', 'owner_key', 'client_id', 'client_name', 'version', 'parent_id', 'working', 'handoff', 'responder', 'closed', 'context', 'lock_until', 'created_at', 'updated_at' ),
+		'events'        => array( 'seq', 'conversation_id', 'event_id', 'type', 'body', 'created_at' ),
+		'requests'      => array( 'seq', 'rkey', 'conversation_id', 'path', 'body_hash', 'kind', 'status', 'acted' ),
+	);
+
+	/** Tables that hold only short-lived records, so a broken one can be dropped and recreated empty. */
+	public const EPHEMERAL = array( 'jtis' );
+
+	/**
+	 * What is wrong with the tables, given the columns each one has (null when the table is missing).
+	 *
+	 * @param array<string,array<int,string>|null> $found Table name without prefix => its column names.
+	 * @return array<string,array<int,string>|null> Table => missing columns, or null when the whole table is missing.
+	 */
+	public static function problems( array $found ): array {
+		$problems = array();
+		foreach ( self::COLUMNS as $table => $columns ) {
+			$have = $found[ $table ] ?? null;
+			if ( null === $have ) {
+				$problems[ $table ] = null;
+				continue;
+			}
+			$missing = array_values( array_diff( $columns, array_map( 'strtolower', $have ) ) );
+			if ( $missing ) {
+				$problems[ $table ] = $missing;
+			}
+		}
+		return $problems;
+	}
+
 	/** @return array<int,string> */
 	public static function statements( string $prefix, string $suffix = '' ): array {
 		return array(

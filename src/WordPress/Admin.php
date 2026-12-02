@@ -235,10 +235,48 @@ final class Admin {
 		if ( $p->setting( 'voice_enabled' ) && $key && ! $p->voiceReady() ) {
 			$rows[] = array( false, __( 'Voice', 'doorman-ai' ), __( 'Voice works with xAI only for now. Set the API address to https://api.x.ai/v1 or turn voice off.', 'doorman-ai' ) );
 		}
+		$rows[] = $this->tablesRow();
+
 		$used   = $p->limits()->used( 'replies_' . gmdate( 'Ymd' ) );
 		/* translators: 1: replies used, 2: daily limit */
 		$rows[] = array( true, __( 'Today', 'doorman-ai' ), sprintf( __( '%1$d of %2$d replies used.', 'doorman-ai' ), $used, (int) $p->setting( 'daily_replies' ) ) );
 		return $rows;
+	}
+
+	/** @return array{0:bool,1:string,2:string} */
+	private function tablesRow(): array {
+		$problems = Tables::problems();
+		if ( $problems ) {
+			$this->plugin->repairTables(); // Repairs now, while the owner is looking.
+			$problems = Tables::problems();
+		}
+		$label = __( 'Database', 'doorman-ai' );
+		if ( $problems ) {
+			$names = array();
+			foreach ( $problems as $table => $missing ) {
+				$names[] = null === $missing ? $table : $table . ' (' . implode( ', ', $missing ) . ')';
+			}
+			/* translators: %s: table names */
+			$note  = sprintf( __( 'These tables are missing or out of date and could not be repaired: %s.', 'doorman-ai' ), implode( '; ', $names ) );
+			$error = get_option( Tables::ERROR_OPTION );
+			if ( is_array( $error ) && '' !== (string) ( $error['error'] ?? '' ) ) {
+				/* translators: %s: the database's own error message */
+				$note .= ' ' . sprintf( __( 'The database said: %s', 'doorman-ai' ), trim( (string) strtok( (string) $error['error'], '|' ) ) );
+				if ( false !== stripos( (string) $error['error'], 'command denied' ) ) {
+					$note .= ' ' . __( 'The database user is not allowed to create or change tables. Give it full rights on this database, then reload this page: on OVH Web Cloud DB, set the user to Admin for this database under Users & grants. On shared hosting, a database over its size quota can also refuse this until space is freed.', 'doorman-ai' );
+				}
+			} elseif ( ! $this->plugin->lastRepairRan() ) {
+				$note .= ' ' . __( 'The repair did not start because another page load was changing the tables. Reload this page in two minutes.', 'doorman-ai' );
+			}
+			return array( false, $label, esc_html( $note ) );
+		}
+		$note   = __( 'All tables are in place.', 'doorman-ai' );
+		$report = get_option( Tables::REPORT_OPTION );
+		if ( is_array( $report ) && isset( $report['time'], $report['notes'] ) && time() - (int) $report['time'] < 30 * DAY_IN_SECONDS ) {
+			/* translators: 1: time difference, 2: what was repaired */
+			$note .= ' ' . sprintf( __( 'Repaired %1$s ago: %2$s', 'doorman-ai' ), human_time_diff( (int) $report['time'] ), implode( ' ', (array) $report['notes'] ) );
+		}
+		return array( true, $label, esc_html( $note ) );
 	}
 
 	private function conversations(): void {

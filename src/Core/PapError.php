@@ -57,6 +57,11 @@ final class PapError extends \RuntimeException {
 		return new self( 'invalid_request', 400, $why );
 	}
 
+	/** The site failed, not the request, such as a database that refused a write. */
+	public static function serverError( string $why = '' ): self {
+		return new self( 'server_error', 500, $why );
+	}
+
 	public static function notFound(): self {
 		return new self( 'conversation_not_found', 404 );
 	}
