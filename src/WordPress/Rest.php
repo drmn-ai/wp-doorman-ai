@@ -160,7 +160,8 @@ final class Rest {
 				throw PapError::invalidRequest( 'Send the parameters form-encoded in the request body.' );
 			}
 			$limits = $this->plugin->limits();
-			if ( ! $limits->allow( 'oauth_' . Limits::visitor(), 120, 5 * MINUTE_IN_SECONDS ) ) {
+			// Generous: hosted agents can share one address, and every code and assertion is unguessable.
+			if ( ! $limits->allow( 'oauth_' . Limits::visitor(), 600, 5 * MINUTE_IN_SECONDS ) ) {
 				throw new PapError( 'rate_limited', 429, '', array(), array( 'Retry-After' => '60' ) );
 			}
 			$params = array();
