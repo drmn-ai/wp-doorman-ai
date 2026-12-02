@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace DoormanAi\WordPress;
 
 use DoormanAi\Core\AgentDirectory;
+use DoormanAi\Core\AuthServer;
 use DoormanAi\Core\ChatBrain;
 use DoormanAi\Core\Conversations;
 use DoormanAi\Core\Schema;
@@ -25,7 +26,8 @@ final class Plugin {
 	public const NAMESPACE  = 'doorman-ai/v1';
 	public const DB_VERSION_OPTION = 'doorman_ai_db_version';
 	// 2: repairs tables that a concurrent move from Open Concierge dropped or left in an old layout (0.2.1).
-	private const DB_VERSION = '3';
+	// 4: sign-in tables for Personal Agents (0.3.0).
+	private const DB_VERSION = '4';
 	private const REPAIR_WAIT = 'doorman_ai_repair_wait';
 
 	private static ?Plugin $instance = null;
@@ -62,6 +64,7 @@ final class Plugin {
 
 		( new Discovery( $this ) )->register();
 		( new Rest( $this ) )->register();
+		( new SignIn( $this ) )->register();
 		( new Widget( $this ) )->register();
 		if ( is_admin() ) {
 			( new Admin( $this ) )->register();
@@ -79,6 +82,7 @@ final class Plugin {
 			'voice_model'    => 'grok-voice-latest',
 			'voice_name'     => 'eve',
 			'agents_enabled' => 1,
+			'signin_enabled' => 1,
 			'chat_enabled'   => 1,
 			'voice_enabled'  => 1,
 			'assistant_name' => '',
@@ -184,16 +188,44 @@ final class Plugin {
 		);
 	}
 
+	public function agents(): AgentDirectory {
+		return $this->services['agents'] ??= new AgentDirectory( $this->http(), $this->cache() );
+	}
+
+	/** @return array<int,string> Blocked Personal Agent hosts, one per line in the settings. */
+	public function blockedAgents(): array {
+		return array_values( array_filter( array_map( 'trim', explode( "\n", strtolower( (string) $this->setting( 'blocked_agents' ) ) ) ) ) );
+	}
+
+	public function accounts(): WpAccounts {
+		return $this->services['accounts'] ??= new WpAccounts();
+	}
+
+	/** The OAuth authorization server that lets Personal Agents sign in to visitors' accounts here. */
+	public function authServer(): AuthServer {
+		return $this->services['auth'] ??= new AuthServer(
+			$this->db(),
+			$this->agents(),
+			$this->accounts(),
+			'https://' . $this->domain(),
+			array(
+				'enabled' => (bool) $this->setting( 'signin_enabled' ),
+				'block'   => $this->blockedAgents(),
+			)
+		);
+	}
+
 	public function verifier(): SessionVerifier {
 		return $this->services['verifier'] ??= new SessionVerifier(
 			$this->db(),
 			$this->cache(),
-			new AgentDirectory( $this->http(), $this->cache() ),
+			$this->agents(),
 			'https://' . $this->domain(),
 			array(
-				'block' => array_filter( array_map( 'trim', explode( "\n", strtolower( (string) $this->setting( 'blocked_agents' ) ) ) ) ),
+				'block' => $this->blockedAgents(),
 				'rate'  => (int) apply_filters( 'doorman_ai_agent_rate', 300 ),
-			)
+			),
+			$this->authServer()
 		);
 	}
 
@@ -208,7 +240,9 @@ final class Plugin {
 				'assistant_name' => (string) $this->setting( 'assistant_name' ),
 				'no_person'      => '' !== $no_person ? $no_person : __( 'No one is available to join this conversation right now. I can keep helping here, or you can reach the team through the contact details on the website.', 'doorman-ai' ),
 				'unavailable'    => __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' ),
-			)
+				'sign_in'        => __( 'To answer that I need to see your account on this site. Please connect it, then ask again.', 'doorman-ai' ),
+			),
+			$this->accounts()
 		);
 	}
 
@@ -311,8 +345,9 @@ final class Plugin {
 		}
 	}
 
-	/** Closes conversations idle for a day and deletes closed ones after 90 days. */
+	/** Closes conversations idle for a day and deletes closed ones after 90 days; clears expired sign-in codes and tokens. */
 	public function tidy(): void {
 		$this->conversations()->tidy( DAY_IN_SECONDS, 90 * DAY_IN_SECONDS );
+		$this->authServer()->tidy();
 	}
 }

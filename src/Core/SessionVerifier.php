@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace DoormanAi\Core;
 
 /**
- * Verifies the `Poppy-Session` header (spec 5.2 and 5.3) for a Company with no OAuth issuer:
- * every Session is signed out, and the Company's identifier is `https://{organization.domain}`.
+ * Verifies the `Poppy-Session` header (spec 5.2 and 5.3), and the access token of a signed-in request.
+ * The Company's identifier is `https://{organization.domain}`, which is also its OAuth issuer.
  */
 final class SessionVerifier {
 
@@ -21,14 +21,16 @@ final class SessionVerifier {
 		private Cache $cache,
 		private AgentDirectory $agents,
 		private string $identifier,
-		private array $options = array()
+		private array $options = array(),
+		private ?AuthServer $auth = null
 	) {}
 
 	/**
 	 * @param array{session:?string,version:?string,authorization:?string} $headers
 	 * @param string                                                        $method  The request method.
 	 * @param string                                                        $url     The public URL of the request, from configuration.
-	 * @return array{client_id:string,client_name:string,sub:string,agent_id:?string,owner_key:string,version:string}
+	 * @return array{client_id:string,client_name:string,sub:string,agent_id:?string,owner_key:string,version:string,account:?int,scopes:array<int,string>}
+	 *         `account` is null for a signed-out request.
 	 * @throws PapError
 	 */
 	public function verify( array $headers, string $method, string $url ): array {
@@ -36,9 +38,13 @@ final class SessionVerifier {
 		$window = (int) ( $this->options['window'] ?? 60 );
 		$skew   = (int) ( $this->options['skew'] ?? 30 );
 
+		$token = null;
 		if ( null !== $headers['authorization'] && '' !== trim( $headers['authorization'] ) ) {
-			// This site has no issuer, so it never issued the token.
-			throw new PapError( 'invalid_token', 401, 'This site does not offer sign-in.', array(), array( 'WWW-Authenticate' => 'Bearer error="invalid_token"' ) );
+			// Bearer tokens only, from the header only (RFC 6750 section 2.1).
+			if ( ! preg_match( '/^Bearer +([A-Za-z0-9._~+\/-]+=*)$/i', trim( $headers['authorization'] ), $m ) || null === $this->auth ) {
+				throw self::invalidToken( 'The Authorization header must carry a Bearer access token this site issued.' );
+			}
+			$token = $m[1];
 		}
 		if ( null === $headers['session'] || '' === $headers['session'] ) {
 			throw PapError::invalidSession( 'The Poppy-Session header is missing.' );
@@ -90,8 +96,21 @@ final class SessionVerifier {
 		if ( $p['iat'] < $now - $window - $skew || $p['iat'] > $now + $skew ) {
 			throw PapError::invalidSession( 'iat is outside the acceptance window.' );
 		}
-		if ( array_key_exists( 'ath', $p ) ) {
+		if ( null === $token && array_key_exists( 'ath', $p ) ) {
 			throw PapError::invalidSession( 'ath must be absent on a request without an access token.' );
+		}
+		$access = null;
+		if ( null !== $token ) {
+			if ( ! is_string( $p['ath'] ?? null ) || ! hash_equals( Jose::b64urlEncode( hash( 'sha256', $token, true ) ), $p['ath'] ) ) {
+				throw PapError::invalidSession( 'ath must be the hash of the access token.' );
+			}
+			$access = $this->auth->access( $token );
+			if ( null === $access ) {
+				throw self::invalidToken( 'The access token is expired, revoked, or unknown.' );
+			}
+			if ( $access['client_id'] !== $client_id ) {
+				throw PapError::invalidSession( 'The access token was issued to another client_id.' );
+			}
 		}
 
 		// 4. Replays: each jti is accepted once within the window.
@@ -125,7 +144,13 @@ final class SessionVerifier {
 			'agent_id'    => $agent_id,
 			'owner_key'   => hash( 'sha256', $client_id . "\n" . $p['sub'] ),
 			'version'     => self::VERSION,
+			'account'     => $access ? $access['account'] : null,
+			'scopes'      => $access ? $access['scopes'] : array(),
 		);
+	}
+
+	private static function invalidToken( string $why ): PapError {
+		return new PapError( 'invalid_token', 401, $why, array(), array( 'WWW-Authenticate' => 'Bearer error="invalid_token"' ) );
 	}
 
 	/**

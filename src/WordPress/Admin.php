@@ -74,7 +74,7 @@ final class Admin {
 		foreach ( array( 'greeting', 'instructions', 'description', 'no_person', 'blocked_agents' ) as $field ) {
 			$out[ $field ] = isset( $input[ $field ] ) ? mb_substr( sanitize_textarea_field( (string) $input[ $field ] ), 0, 4000 ) : '';
 		}
-		foreach ( array( 'agents_enabled', 'chat_enabled', 'voice_enabled' ) as $field ) {
+		foreach ( array( 'agents_enabled', 'signin_enabled', 'chat_enabled', 'voice_enabled' ) as $field ) {
 			$out[ $field ] = empty( $input[ $field ] ) ? 0 : 1;
 		}
 		$out['color']         = sanitize_hex_color( (string) ( $input['color'] ?? '' ) ) ?: Plugin::defaults()['color'];
@@ -162,6 +162,9 @@ final class Admin {
 				<table class="form-table" role="presentation">
 					<?php
 					$this->checkbox( 'agents_enabled', __( 'Personal Agent Protocol', 'doorman-ai' ), __( 'Let people\'s AI agents find this site and ask its assistant questions', 'doorman-ai' ) );
+					$this->checkbox( 'signin_enabled', __( 'Account sign-in', 'doorman-ai' ), \DoormanAi\WordPress\WpAccounts::shop()
+						? __( 'Let visitors connect their AI agent to their account, so the assistant can look up their own orders. Read-only: agents can\'t change or place orders.', 'doorman-ai' )
+						: __( 'Let visitors connect their AI agent to their account, so the assistant can answer questions about it. Read-only.', 'doorman-ai' ) );
 					$this->textarea( 'description', __( 'What the assistant can help with', 'doorman-ai' ), __( 'Optional. Personal agents read this to decide whether to ask. Published in poppy.json.', 'doorman-ai' ), 2 );
 					$this->textarea( 'no_person', __( 'When an agent asks for a person', 'doorman-ai' ), __( 'Optional. No live handoff yet, so the assistant says this instead. Add how to reach you and when.', 'doorman-ai' ), 2 );
 					$this->textarea( 'blocked_agents', __( 'Blocked agents', 'doorman-ai' ), __( 'One host per line, such as agent.example. Requests from these personal agents are refused.', 'doorman-ai' ), 2 );

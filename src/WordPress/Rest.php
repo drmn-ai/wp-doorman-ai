@@ -1,6 +1,7 @@
 <?php
 /**
- * REST routes: the Personal Agent Protocol conversation endpoint, and the website widget's chat and voice.
+ * REST routes: the Personal Agent Protocol conversation endpoint, the OAuth token, revocation, and
+ * device authorization endpoints, and the website widget's chat and voice.
  *
  * @package DoormanAi
  */
@@ -61,6 +62,21 @@ final class Rest {
 				$open + array(
 					'methods'  => 'POST',
 					'callback' => fn( \WP_REST_Request $r ) => $this->agent( $r, fn( $s ) => $this->plugin->conversations()->action( $s, (string) $r->get_url_params()['id'], $kind, $r->get_body(), $r->get_query_params() ) ),
+				)
+			);
+		}
+
+		foreach ( array(
+			'token'                => 'token',
+			'revoke'               => 'revoke',
+			'device_authorization' => 'device',
+		) as $path => $kind ) {
+			register_rest_route(
+				Plugin::NAMESPACE,
+				'/oauth/' . $path,
+				$open + array(
+					'methods'  => 'POST',
+					'callback' => fn( \WP_REST_Request $r ) => $this->oauth( $r, $kind ),
 				)
 			);
 		}
@@ -130,6 +146,62 @@ final class Rest {
 	}
 
 	/**
+	 * The OAuth endpoints. Parameters come form-encoded in the body (RFC 6749 section 3.2), never in the URL.
+	 *
+	 * @param string $kind `token`, `revoke`, or `device`.
+	 */
+	private function oauth( \WP_REST_Request $request, string $kind ): \WP_REST_Response {
+		try {
+			if ( ! $this->plugin->agentsReady() ) {
+				throw new PapError( 'not_found', 404 );
+			}
+			$type = strtolower( trim( explode( ';', (string) $request->get_header( 'content_type' ) )[0] ) );
+			if ( 'application/x-www-form-urlencoded' !== $type ) {
+				throw PapError::invalidRequest( 'Send the parameters form-encoded in the request body.' );
+			}
+			$limits = $this->plugin->limits();
+			if ( ! $limits->allow( 'oauth_' . Limits::visitor(), 120, 5 * MINUTE_IN_SECONDS ) ) {
+				throw new PapError( 'rate_limited', 429, '', array(), array( 'Retry-After' => '60' ) );
+			}
+			$params = array();
+			foreach ( (array) $request->get_body_params() as $name => $value ) {
+				if ( is_string( $name ) && is_string( $value ) ) {
+					$params[ $name ] = $value;
+				}
+			}
+			$auth = $this->plugin->authServer();
+			switch ( $kind ) {
+				case 'token':
+					$body   = $auth->token( $params );
+					$status = 200;
+					break;
+				case 'revoke':
+					$auth->revoke( $params );
+					$body   = null;
+					$status = 200;
+					break;
+				default:
+					$body   = $auth->deviceAuthorization( $params, SignIn::url( SignIn::DEVICE ) );
+					$status = 200;
+			}
+			$response = new \WP_REST_Response( $body, $status );
+		} catch ( PapError $e ) {
+			if ( $e->status() >= 500 ) {
+				$this->plugin->databaseFailed();
+			}
+			$response = new \WP_REST_Response( $e->body(), $e->status() );
+			foreach ( $e->headers() as $name => $value ) {
+				$response->header( $name, $value );
+			}
+		} catch ( \Throwable $e ) {
+			$response = new \WP_REST_Response( array( 'error' => 'server_error' ), 500 );
+		}
+		$response->header( 'Cache-Control', 'no-store' );
+		$response->header( 'Pragma', 'no-cache' );
+		return $response;
+	}
+
+	/**
 	 * WordPress rejects some malformed requests, such as invalid JSON, before the handler runs.
 	 * Give those the protocol's error shape too.
 	 *
@@ -139,11 +211,13 @@ final class Rest {
 	 */
 	public function shapeErrors( $response, $server, \WP_REST_Request $request ) {
 		if ( $response instanceof \WP_REST_Response && $response->is_error()
-			&& str_starts_with( $request->get_route(), '/' . Plugin::NAMESPACE . '/conversations' ) ) {
+			&& ( str_starts_with( $request->get_route(), '/' . Plugin::NAMESPACE . '/conversations' )
+				|| str_starts_with( $request->get_route(), '/' . Plugin::NAMESPACE . '/oauth/' ) ) ) {
 			$data = $response->get_data();
 			if ( is_array( $data ) && ! isset( $data['error'] ) ) {
 				$status = $response->get_status();
-				$error  = 404 === $status ? 'conversation_not_found' : ( $status >= 500 ? 'server_error' : 'invalid_request' );
+				$oauth  = str_starts_with( $request->get_route(), '/' . Plugin::NAMESPACE . '/oauth/' );
+				$error  = 404 === $status && ! $oauth ? 'conversation_not_found' : ( $status >= 500 ? 'server_error' : 'invalid_request' );
 				$response->set_data( array( 'error' => $error ) );
 			}
 		}

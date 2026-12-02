@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.2.2
+Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -17,6 +17,7 @@ DooRMaN.ai gives your site a concierge desk that is open to people and to their 
 * Chat for visitors, answered from your pages, posts, and products.
 * Voice for visitors, using xAI's Grok Voice API.
 * A Personal Agent Protocol endpoint, so a person's AI agent can find your site and ask its assistant questions.
+* Account sign-in for AI agents: a customer can connect their agent to their account, and the assistant then answers questions about their own orders (status, items, totals, shipping, and tracking) with WooCommerce. Read-only: agents can't change, cancel, or place orders.
 
 Install, activate, paste an API key.
 
@@ -31,6 +32,19 @@ See https://x.ai for xAI's terms of service and privacy policy.
 
 When a personal agent contacts your site, the plugin fetches that agent's public identity document and keys from the address the agent gives, to verify its requests.
 
+When a customer connects their AI agent to their account, the assistant's replies to that agent are written with the customer's name, email address, and recent orders, which are sent to your AI provider with the question. Nothing is sent for visitors who haven't connected an agent.
+
+== Connecting an AI agent to an account ==
+
+When an agent needs a customer's account, it sends them to a page on your site (/doorman-ai/authorize, or /doorman-ai/device with a short code). The customer signs in to your site as usual, sees which agent is asking, its domain, and what it will see, and chooses Allow or Don't allow. They get an email after each connection, and can disconnect agents at /doorman-ai/connections, linked from their profile and from WooCommerce's My Account menu.
+
+Offered access:
+
+* account:read: the account's name and email address.
+* orders:read (with WooCommerce): the account's own orders, with tracking numbers from WooCommerce Shipment Tracking, Advanced Shipment Tracking, AfterShip, and YITH Order Tracking.
+
+Turn sign-in off under Settings → DooRMaN.ai → Account sign-in. Agents already connected keep working until the customer disconnects them. Developers can change the scopes with the doorman_ai_scopes filter and the account information with doorman_ai_account_facts.
+
 == Upgrading from Open Concierge ==
 
 DooRMaN.ai is the new name of Open Concierge. WordPress sees it as a new plugin, so:
@@ -42,6 +56,13 @@ DooRMaN.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.0 =
+* AI agents can sign in to a customer's account, with the customer's consent, by Direct Sign-In or Device Sign-In (Personal Agent Protocol 1.0, section 4). The site publishes OAuth metadata at /.well-known/oauth-protected-resource and /.well-known/oauth-authorization-server.
+* With WooCommerce, a signed-in agent can ask about the customer's own orders: status, items, totals, shipping, and tracking. Read-only.
+* When a question needs the account, the assistant asks the agent to sign in (an authorization event), and a conversation that used an account stays with that account.
+* Customers see and disconnect their connected agents at /doorman-ai/connections, and get an email for each new connection.
+* New setting: Account sign-in (on by default).
 
 = 0.2.2 =
 * Table repair no longer depends on the MySQL GET_LOCK function, which some shared hosts block. A row in the options table now guards it.
