@@ -263,7 +263,7 @@ final class Admin {
 				/* translators: %s: the database's own error message */
 				$note .= ' ' . sprintf( __( 'The database said: %s', 'doorman-ai' ), trim( (string) strtok( (string) $error['error'], '|' ) ) );
 				if ( false !== stripos( (string) $error['error'], 'command denied' ) ) {
-					$note .= ' ' . __( 'The database user is not allowed to create tables. On shared hosting this often means the database is over its size quota and has been made read-only: check its usage in your hosting control panel, free space or recalculate the quota, then reload this page. Otherwise ask your host to give the database user the CREATE and ALTER rights.', 'doorman-ai' );
+					$note .= ' ' . __( 'The database user is not allowed to create or change tables. Give it full rights on this database, then reload this page: on OVH Web Cloud DB, set the user to Admin for this database under Users & grants. On shared hosting, a database over its size quota can also refuse this until space is freed.', 'doorman-ai' );
 				}
 			} elseif ( ! $this->plugin->lastRepairRan() ) {
 				$note .= ' ' . __( 'The repair did not start because another page load was changing the tables. Reload this page in two minutes.', 'doorman-ai' );
