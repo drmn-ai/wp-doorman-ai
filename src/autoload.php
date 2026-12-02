@@ -1,6 +1,6 @@
 <?php
 /**
- * Minimal PSR-4 autoloader for Open Concierge and its bundled libraries.
+ * Minimal PSR-4 autoloader for DooRMaN.ai and its bundled libraries.
  */
 
 declare(strict_types=1);
@@ -11,7 +11,7 @@ spl_autoload_register(
 		if ( null === $map ) {
 			$root = dirname( __DIR__ );
 			$map  = array(
-				'OpenConcierge\\'               => $root . '/src/',
+				'DoormanAi\\'               => $root . '/src/',
 				'phpseclib3\\'              => $root . '/lib/phpseclib3/',
 				'ParagonIE\\ConstantTime\\' => $root . '/lib/ParagonIE/ConstantTime/',
 			);

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 /**
  * Personal Agent Protocol conversations (spec section 8): the six requests, the event log,

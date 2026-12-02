@@ -10,7 +10,7 @@ cd personal-agent-protocol
 #    at an HTTPS location you control. The private key stays on your machine.
 node kit/company/validate/index.ts keygen --base-url https://example.org/poppy-test
 
-# 2. Run the checks against a site that has Open Concierge active.
+# 2. Run the checks against a site that has DooRMaN.ai active.
 node kit/company/validate/index.ts check https://your-site.example
 ```
 
@@ -20,7 +20,7 @@ from your daily allowance.
 
 ## What a local run looks like
 
-Open Concierge is developed against a local WordPress served over HTTPS with a test certificate.
+DooRMaN.ai is developed against a local WordPress served over HTTPS with a test certificate.
 WordPress refuses to fetch from private addresses and unusual ports, which is what you want in
 production, so a local run needs a must-use plugin that relaxes that for the test host only:
 

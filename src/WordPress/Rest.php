@@ -2,14 +2,14 @@
 /**
  * REST routes: the Personal Agent Protocol conversation endpoint, and the website widget's chat and voice.
  *
- * @package OpenConcierge
+ * @package DoormanAi
  */
 
 declare(strict_types=1);
 
-namespace OpenConcierge\WordPress;
+namespace DoormanAi\WordPress;
 
-use OpenConcierge\Core\PapError;
+use DoormanAi\Core\PapError;
 
 final class Rest {
 
@@ -157,7 +157,7 @@ final class Rest {
 			return $this->fail( 403, 'This endpoint is for this website\'s own widget.' );
 		}
 		if ( ! $this->plugin->limits()->allow( 'chat_' . Limits::visitor(), 20, 5 * MINUTE_IN_SECONDS ) ) {
-			return $this->fail( 429, __( 'You\'re sending messages quickly. Please wait a few minutes.', 'open-concierge' ) );
+			return $this->fail( 429, __( 'You\'re sending messages quickly. Please wait a few minutes.', 'doorman-ai' ) );
 		}
 		$messages = array();
 		foreach ( array_slice( (array) $request->get_param( 'messages' ), -12 ) as $message ) {
@@ -179,7 +179,7 @@ final class Rest {
 			$reply = '';
 		}
 		if ( '' === $reply ) {
-			$reply = __( 'Sorry, I can\'t answer right now. Please try again later.', 'open-concierge' );
+			$reply = __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' );
 		}
 		return $this->ok( array( 'reply' => $reply ) );
 	}
@@ -195,7 +195,7 @@ final class Rest {
 		$limits = $this->plugin->limits();
 		if ( ! $limits->allow( 'voice_' . Limits::visitor(), 4, 10 * MINUTE_IN_SECONDS )
 			|| ! $limits->allow( 'voice_' . gmdate( 'Ymd' ), (int) $this->plugin->setting( 'daily_voice' ), DAY_IN_SECONDS ) ) {
-			return $this->fail( 429, __( 'Voice isn\'t available right now. Please use the chat instead.', 'open-concierge' ) );
+			return $this->fail( 429, __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' ) );
 		}
 		$base     = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
 		$response = $this->plugin->http()->postJson(
@@ -206,7 +206,7 @@ final class Rest {
 		);
 		$token    = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
 		if ( ! is_string( $token ) || '' === $token ) {
-			return $this->fail( 502, __( 'Voice isn\'t available right now. Please use the chat instead.', 'open-concierge' ) );
+			return $this->fail( 502, __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' ) );
 		}
 		return $this->ok(
 			array(

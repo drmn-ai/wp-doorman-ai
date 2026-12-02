@@ -2,12 +2,12 @@
 /**
  * The chat and voice widget on the public site.
  *
- * @package OpenConcierge
+ * @package DoormanAi
  */
 
 declare(strict_types=1);
 
-namespace OpenConcierge\WordPress;
+namespace DoormanAi\WordPress;
 
 final class Widget {
 
@@ -23,40 +23,40 @@ final class Widget {
 		if ( ! $chat && ! $voice ) {
 			return;
 		}
-		if ( ! apply_filters( 'open_concierge_show_widget', true ) ) {
+		if ( ! apply_filters( 'doorman_ai_show_widget', true ) ) {
 			return;
 		}
-		$base = plugin_dir_url( OPEN_CONCIERGE_FILE ) . 'assets/';
-		wp_enqueue_script( 'open-concierge-widget', $base . 'widget.js', array(), OPEN_CONCIERGE_VERSION, array( 'strategy' => 'defer', 'in_footer' => true ) );
+		$base = plugin_dir_url( DOORMAN_AI_FILE ) . 'assets/';
+		wp_enqueue_script( 'doorman-ai-widget', $base . 'widget.js', array(), DOORMAN_AI_VERSION, array( 'strategy' => 'defer', 'in_footer' => true ) );
 
 		$name     = trim( (string) $this->plugin->setting( 'assistant_name' ) );
 		$greeting = trim( (string) $this->plugin->setting( 'greeting' ) );
 		wp_add_inline_script(
-			'open-concierge-widget',
-			'window.OpenConcierge = ' . wp_json_encode(
+			'doorman-ai-widget',
+			'window.DoormanAi = ' . wp_json_encode(
 				array(
 					'rest'    => esc_url_raw( rest_url( Plugin::NAMESPACE . '/' ) ),
-					'worklet' => $base . 'mic-worklet.js?ver=' . OPEN_CONCIERGE_VERSION,
+					'worklet' => $base . 'mic-worklet.js?ver=' . DOORMAN_AI_VERSION,
 					'chat'    => $chat,
 					'voice'   => $voice,
 					'color'   => sanitize_hex_color( (string) $this->plugin->setting( 'color' ) ) ?: '#1f2937',
 					'text'    => array(
 						/* translators: %s: site name */
-						'title'      => '' !== $name ? $name : sprintf( __( '%s assistant', 'open-concierge' ), $this->plugin->siteName() ),
-						'subtitle'   => __( 'AI assistant. Answers may contain mistakes.', 'open-concierge' ),
+						'title'      => '' !== $name ? $name : sprintf( __( '%s assistant', 'doorman-ai' ), $this->plugin->siteName() ),
+						'subtitle'   => __( 'AI assistant. Answers may contain mistakes.', 'doorman-ai' ),
 						/* translators: %s: site name */
-						'greeting'   => '' !== $greeting ? $greeting : sprintf( __( 'Hi! Ask me anything about %s.', 'open-concierge' ), $this->plugin->siteName() ),
-						'open'       => __( 'Open the assistant', 'open-concierge' ),
-						'close'      => __( 'Close', 'open-concierge' ),
-						'input'      => __( 'Type your question', 'open-concierge' ),
-						'send'       => __( 'Send', 'open-concierge' ),
-						'talk'       => __( 'Talk', 'open-concierge' ),
-						'stop'       => __( 'End call', 'open-concierge' ),
-						'connecting' => __( 'Connecting…', 'open-concierge' ),
-						'listening'  => __( 'Listening. Go ahead.', 'open-concierge' ),
-						'mic'        => __( 'Allow the microphone to talk with the assistant.', 'open-concierge' ),
-						'error'      => __( 'Something went wrong. Please try again.', 'open-concierge' ),
-						'ended'      => __( 'Call ended.', 'open-concierge' ),
+						'greeting'   => '' !== $greeting ? $greeting : sprintf( __( 'Hi! Ask me anything about %s.', 'doorman-ai' ), $this->plugin->siteName() ),
+						'open'       => __( 'Open the assistant', 'doorman-ai' ),
+						'close'      => __( 'Close', 'doorman-ai' ),
+						'input'      => __( 'Type your question', 'doorman-ai' ),
+						'send'       => __( 'Send', 'doorman-ai' ),
+						'talk'       => __( 'Talk', 'doorman-ai' ),
+						'stop'       => __( 'End call', 'doorman-ai' ),
+						'connecting' => __( 'Connecting…', 'doorman-ai' ),
+						'listening'  => __( 'Listening. Go ahead.', 'doorman-ai' ),
+						'mic'        => __( 'Allow the microphone to talk with the assistant.', 'doorman-ai' ),
+						'error'      => __( 'Something went wrong. Please try again.', 'doorman-ai' ),
+						'ended'      => __( 'Call ended.', 'doorman-ai' ),
 					),
 				)
 			) . ';',

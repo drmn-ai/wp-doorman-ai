@@ -1,5 +1,5 @@
-/* Open Concierge: sends microphone audio to the page in 100 ms chunks of 16-bit PCM. */
-class OpenConciergeMic extends AudioWorkletProcessor {
+/* DooRMaN.ai: sends microphone audio to the page in 100 ms chunks of 16-bit PCM. */
+class DoormanAiMic extends AudioWorkletProcessor {
 	constructor() {
 		super();
 		this.size = Math.round( sampleRate / 10 );
@@ -21,4 +21,4 @@ class OpenConciergeMic extends AudioWorkletProcessor {
 		return true;
 	}
 }
-registerProcessor( 'open-concierge-mic', OpenConciergeMic );
+registerProcessor( 'doorman-ai-mic', DoormanAiMic );
