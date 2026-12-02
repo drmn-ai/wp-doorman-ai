@@ -1,0 +1,287 @@
+<?php
+/**
+ * REST routes: the Personal Agent Protocol conversation endpoint, and the website widget's chat and voice.
+ *
+ * @package OpenConcierge
+ */
+
+declare(strict_types=1);
+
+namespace OpenConcierge\WordPress;
+
+use OpenConcierge\Core\PapError;
+
+final class Rest {
+
+	private const ID = '(?P<id>[A-Za-z0-9_-]{1,256})';
+
+	public function __construct( private Plugin $plugin ) {}
+
+	public function register(): void {
+		add_action( 'rest_api_init', array( $this, 'routes' ) );
+		add_filter( 'rest_post_dispatch', array( $this, 'shapeErrors' ), 10, 3 );
+	}
+
+	public function routes(): void {
+		$open = array( 'permission_callback' => '__return_true' );
+		$base = '/conversations';
+
+		register_rest_route(
+			Plugin::NAMESPACE,
+			$base,
+			$open + array(
+				'methods'  => 'POST',
+				'callback' => fn( \WP_REST_Request $r ) => $this->agent( $r, fn( $s ) => $this->plugin->conversations()->start( $s, $r->get_body(), $r->get_query_params() ) ),
+			)
+		);
+		register_rest_route(
+			Plugin::NAMESPACE,
+			$base . '/' . self::ID . '/messages',
+			$open + array(
+				'methods'  => 'POST',
+				'callback' => fn( \WP_REST_Request $r ) => $this->agent( $r, fn( $s ) => $this->plugin->conversations()->message( $s, (string) $r->get_url_params()['id'], $r->get_body(), $r->get_query_params() ) ),
+			)
+		);
+		register_rest_route(
+			Plugin::NAMESPACE,
+			$base . '/' . self::ID . '/events',
+			$open + array(
+				'methods'  => 'GET',
+				'callback' => fn( \WP_REST_Request $r ) => $this->agent( $r, fn( $s ) => $this->plugin->conversations()->events( $s, (string) $r->get_url_params()['id'], $r->get_query_params() ) ),
+			)
+		);
+		foreach ( array(
+			'handoff'        => 'handoff',
+			'handoff/cancel' => 'cancel',
+			'close'          => 'close',
+		) as $path => $kind ) {
+			register_rest_route(
+				Plugin::NAMESPACE,
+				$base . '/' . self::ID . '/' . $path,
+				$open + array(
+					'methods'  => 'POST',
+					'callback' => fn( \WP_REST_Request $r ) => $this->agent( $r, fn( $s ) => $this->plugin->conversations()->action( $s, (string) $r->get_url_params()['id'], $kind, $r->get_body(), $r->get_query_params() ) ),
+				)
+			);
+		}
+
+		register_rest_route(
+			Plugin::NAMESPACE,
+			'/chat',
+			$open + array(
+				'methods'  => 'POST',
+				'callback' => array( $this, 'chat' ),
+			)
+		);
+		register_rest_route(
+			Plugin::NAMESPACE,
+			'/voice/session',
+			$open + array(
+				'methods'  => 'POST',
+				'callback' => array( $this, 'voiceSession' ),
+			)
+		);
+		register_rest_route(
+			Plugin::NAMESPACE,
+			'/search',
+			$open + array(
+				'methods'  => 'GET',
+				'callback' => array( $this, 'search' ),
+			)
+		);
+	}
+
+	// ---------------------------------------------------------------- Personal Agents
+
+	/** Verifies the Session header, runs the handler, and turns protocol errors into their JSON form. */
+	private function agent( \WP_REST_Request $request, callable $handler ): \WP_REST_Response {
+		try {
+			if ( ! $this->plugin->agentsReady() ) {
+				throw new PapError( 'not_found', 404 );
+			}
+			if ( function_exists( 'set_time_limit' ) ) {
+				@set_time_limit( 150 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			}
+			$session = $this->plugin->verifier()->verify(
+				array(
+					'session'       => $request->get_header( 'poppy_session' ),
+					'version'       => $request->get_header( 'poppy_version' ),
+					'authorization' => $request->get_header( 'authorization' ),
+				),
+				$request->get_method(),
+				// The public URL comes from the site's configuration, never from the Host header.
+				rest_url( ltrim( $request->get_route(), '/' ) )
+			);
+			$result   = $handler( $session );
+			$response = new \WP_REST_Response( $result['body'], $result['status'] );
+		} catch ( PapError $e ) {
+			$response = new \WP_REST_Response( $e->body(), $e->status() );
+			foreach ( $e->headers() as $name => $value ) {
+				$response->header( $name, $value );
+			}
+		} catch ( \Throwable $e ) {
+			$response = new \WP_REST_Response( array( 'error' => 'server_error' ), 500 );
+		}
+		$response->header( 'Cache-Control', 'no-store' );
+		return $response;
+	}
+
+	/**
+	 * WordPress rejects some malformed requests, such as invalid JSON, before the handler runs.
+	 * Give those the protocol's error shape too.
+	 *
+	 * @param mixed $response
+	 * @param mixed $server
+	 * @return mixed
+	 */
+	public function shapeErrors( $response, $server, \WP_REST_Request $request ) {
+		if ( $response instanceof \WP_REST_Response && $response->is_error()
+			&& str_starts_with( $request->get_route(), '/' . Plugin::NAMESPACE . '/conversations' ) ) {
+			$data = $response->get_data();
+			if ( is_array( $data ) && ! isset( $data['error'] ) ) {
+				$status = $response->get_status();
+				$error  = 404 === $status ? 'conversation_not_found' : ( $status >= 500 ? 'server_error' : 'invalid_request' );
+				$response->set_data( array( 'error' => $error ) );
+			}
+		}
+		return $response;
+	}
+
+	// ---------------------------------------------------------------- website visitors
+
+	public function chat( \WP_REST_Request $request ): \WP_REST_Response {
+		if ( ! $this->plugin->setting( 'chat_enabled' ) ) {
+			return $this->fail( 404, 'Chat is turned off.' );
+		}
+		if ( ! $this->sameSite( $request ) ) {
+			return $this->fail( 403, 'This endpoint is for this website\'s own widget.' );
+		}
+		if ( ! $this->plugin->limits()->allow( 'chat_' . Limits::visitor(), 20, 5 * MINUTE_IN_SECONDS ) ) {
+			return $this->fail( 429, __( 'You\'re sending messages quickly. Please wait a few minutes.', 'open-concierge' ) );
+		}
+		$messages = array();
+		foreach ( array_slice( (array) $request->get_param( 'messages' ), -12 ) as $message ) {
+			$role    = is_array( $message ) ? ( $message['role'] ?? '' ) : '';
+			$content = is_array( $message ) && is_string( $message['content'] ?? null ) ? trim( $message['content'] ) : '';
+			if ( in_array( $role, array( 'user', 'assistant' ), true ) && '' !== $content ) {
+				$messages[] = array(
+					'role'    => $role,
+					'content' => mb_substr( $content, 0, 2000 ),
+				);
+			}
+		}
+		if ( ! $messages || 'user' !== end( $messages )['role'] ) {
+			return $this->fail( 400, 'Send at least one message from the visitor.' );
+		}
+		try {
+			$reply = trim( $this->plugin->brain()->reply( $messages, array( 'channel' => 'web' ) ) );
+		} catch ( \Throwable $e ) {
+			$reply = '';
+		}
+		if ( '' === $reply ) {
+			$reply = __( 'Sorry, I can\'t answer right now. Please try again later.', 'open-concierge' );
+		}
+		return $this->ok( array( 'reply' => $reply ) );
+	}
+
+	/** Gives the widget a short-lived token so the browser can open its own connection to the voice API. */
+	public function voiceSession( \WP_REST_Request $request ): \WP_REST_Response {
+		if ( ! $this->plugin->voiceReady() ) {
+			return $this->fail( 404, 'Voice is turned off.' );
+		}
+		if ( ! $this->sameSite( $request ) ) {
+			return $this->fail( 403, 'This endpoint is for this website\'s own widget.' );
+		}
+		$limits = $this->plugin->limits();
+		if ( ! $limits->allow( 'voice_' . Limits::visitor(), 4, 10 * MINUTE_IN_SECONDS )
+			|| ! $limits->allow( 'voice_' . gmdate( 'Ymd' ), (int) $this->plugin->setting( 'daily_voice' ), DAY_IN_SECONDS ) ) {
+			return $this->fail( 429, __( 'Voice isn\'t available right now. Please use the chat instead.', 'open-concierge' ) );
+		}
+		$base     = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
+		$response = $this->plugin->http()->postJson(
+			$base . '/realtime/client_secrets',
+			array( 'Authorization' => 'Bearer ' . $this->plugin->setting( 'api_key' ) ),
+			array( 'expires_after' => array( 'seconds' => 120 ) ),
+			15
+		);
+		$token    = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
+		if ( ! is_string( $token ) || '' === $token ) {
+			return $this->fail( 502, __( 'Voice isn\'t available right now. Please use the chat instead.', 'open-concierge' ) );
+		}
+		return $this->ok(
+			array(
+				'url'         => 'wss://' . wp_parse_url( $base, PHP_URL_HOST ) . '/v1/realtime?model=' . rawurlencode( (string) $this->plugin->setting( 'voice_model' ) ),
+				'token'       => $token,
+				'max_seconds' => 60 * max( 1, (int) $this->plugin->setting( 'voice_minutes' ) ),
+				'session'     => array(
+					'voice'          => (string) $this->plugin->setting( 'voice_name' ),
+					'instructions'   => $this->plugin->chatBrain()->system( array( 'channel' => 'voice' ) )
+						. "\n\nUse the search_site tool to look up anything the site information above doesn't answer.",
+					'turn_detection' => array( 'type' => 'server_vad' ),
+					'audio'          => array(
+						'input'  => array(
+							'format' => array(
+								'type' => 'audio/pcm',
+								'rate' => 24000,
+							),
+						),
+						'output' => array(
+							'format' => array(
+								'type' => 'audio/pcm',
+								'rate' => 24000,
+							),
+						),
+					),
+					'tools'          => array(
+						array(
+							'type'        => 'function',
+							'name'        => 'search_site',
+							'description' => 'Search this website\'s pages, posts, and products. Returns the best matching pages with their text.',
+							'parameters'  => array(
+								'type'       => 'object',
+								'properties' => array(
+									'query' => array(
+										'type'        => 'string',
+										'description' => 'A few keywords',
+									),
+								),
+								'required'   => array( 'query' ),
+							),
+						),
+					),
+				),
+			)
+		);
+	}
+
+	/** Site search for the voice agent's tool. It returns only public content. */
+	public function search( \WP_REST_Request $request ): \WP_REST_Response {
+		if ( ! $this->plugin->voiceReady() ) {
+			return $this->fail( 404, 'Voice is turned off.' );
+		}
+		if ( ! $this->plugin->limits()->allow( 'search_' . Limits::visitor(), 40, 10 * MINUTE_IN_SECONDS ) ) {
+			return $this->fail( 429, 'Too many searches.' );
+		}
+		$query = mb_substr( trim( (string) $request->get_param( 'q' ) ), 0, 200 );
+		return $this->ok( array( 'pages' => '' === $query ? array() : $this->plugin->knowledge()->search( $query, 3 ) ) );
+	}
+
+	/** True when the request comes from a page on this site. Browsers send Origin on cross-site POSTs. */
+	private function sameSite( \WP_REST_Request $request ): bool {
+		$origin = (string) $request->get_header( 'origin' );
+		return '' === $origin || wp_parse_url( $origin, PHP_URL_HOST ) === wp_parse_url( home_url(), PHP_URL_HOST );
+	}
+
+	/** @param array<string,mixed> $body */
+	private function ok( array $body ): \WP_REST_Response {
+		$response = new \WP_REST_Response( $body, 200 );
+		$response->header( 'Cache-Control', 'no-store' );
+		return $response;
+	}
+
+	private function fail( int $status, string $message ): \WP_REST_Response {
+		$response = new \WP_REST_Response( array( 'message' => $message ), $status );
+		$response->header( 'Cache-Control', 'no-store' );
+		return $response;
+	}
+}
