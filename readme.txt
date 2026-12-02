@@ -45,7 +45,7 @@ Personal agents find the new endpoint through /.well-known/poppy.json on their n
 
 = 0.2.2 =
 * Table repair no longer depends on the MySQL GET_LOCK function, which some shared hosts block. A row in the options table now guards it.
-* When the database refuses to create a table, the settings page shows what the database said.
+* When the database refuses to create a table, the settings page shows what the database said, and explains a missing CREATE right (often a database over its size quota on shared hosting).
 
 = 0.2.1 =
 * Fixed: switching from Open Concierge could lose database tables when several page loads arrived at the same moment, after which every personal agent was refused with "This Session JWT was already used." The move now runs in one page load at a time.
