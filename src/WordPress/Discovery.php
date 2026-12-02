@@ -2,14 +2,18 @@
 /**
  * Serves /.well-known/poppy.json (spec section 3).
  *
- * @package OpenConcierge
+ * @package DoormanAi
  */
 
 declare(strict_types=1);
 
-namespace OpenConcierge\WordPress;
+namespace DoormanAi\WordPress;
+
+use DoormanAi\Core\CanonicalHost;
 
 final class Discovery {
+
+	public const PATH = '/.well-known/poppy.json';
 
 	public function __construct( private Plugin $plugin ) {}
 
@@ -20,9 +24,16 @@ final class Discovery {
 
 	public function serve(): void {
 		$path = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH ) : '';
-		if ( '/.well-known/poppy.json' === $path ) {
+		if ( self::PATH === $path ) {
 			if ( ! $this->plugin->agentsReady() ) {
 				$this->send( 404, array( 'error' => 'not_found' ) );
+			}
+			// organization.domain must be the host that served the document (spec 3.1), so every
+			// other host the site answers on, such as the bare domain of a www site, redirects there.
+			$host     = isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '';
+			$location = CanonicalHost::redirect( $host, $this->plugin->domain(), self::PATH );
+			if ( null !== $location ) {
+				$this->redirect( $location );
 			}
 			$this->send( 200, $this->document(), 300 );
 		}
@@ -45,7 +56,7 @@ final class Discovery {
 		$description = trim( (string) $this->plugin->setting( 'description' ) );
 		if ( '' === $description ) {
 			/* translators: %s: site name */
-			$description = sprintf( __( 'Questions about %s: its content, products, and services. It gives information only and cannot access accounts or place orders.', 'open-concierge' ), $this->plugin->siteName() );
+			$description = sprintf( __( 'Questions about %s: its content, products, and services. It gives information only and cannot access accounts or place orders.', 'doorman-ai' ), $this->plugin->siteName() );
 		}
 		$document = array(
 			'protocol_version' => '1.0',
@@ -60,11 +71,20 @@ final class Discovery {
 				),
 			),
 		);
-		return (array) apply_filters( 'open_concierge_poppy_json', $document );
+		return (array) apply_filters( 'doorman_ai_poppy_json', $document );
 	}
 
 	public static function endpoint(): string {
 		return rest_url( Plugin::NAMESPACE . '/conversations' );
+	}
+
+	private function redirect( string $location ): void {
+		status_header( 301 );
+		header( 'Location: ' . $location );
+		header( 'Access-Control-Allow-Origin: *' );
+		header( 'X-Robots-Tag: noindex' );
+		header( 'Cache-Control: public, max-age=300' );
+		exit;
 	}
 
 	/** @param array<string,mixed> $body */

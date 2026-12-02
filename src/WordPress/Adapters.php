@@ -2,24 +2,24 @@
 /**
  * WordPress implementations of the core's platform interfaces.
  *
- * @package OpenConcierge
+ * @package DoormanAi
  */
 
 declare(strict_types=1);
 
-namespace OpenConcierge\WordPress;
+namespace DoormanAi\WordPress;
 
-use OpenConcierge\Core\Brain;
-use OpenConcierge\Core\Cache;
-use OpenConcierge\Core\Db;
-use OpenConcierge\Core\Http;
-use OpenConcierge\Core\Knowledge;
+use DoormanAi\Core\Brain;
+use DoormanAi\Core\Cache;
+use DoormanAi\Core\Db;
+use DoormanAi\Core\Http;
+use DoormanAi\Core\Knowledge;
 
 final class WpDb implements Db {
 
 	public function prefix(): string {
 		global $wpdb;
-		return $wpdb->prefix . 'openconcierge_';
+		return $wpdb->prefix . 'doormanai_';
 	}
 
 	public function run( string $sql, array $params = array() ) {
@@ -52,12 +52,12 @@ final class WpDb implements Db {
 final class WpCache implements Cache {
 
 	public function get( string $key ) {
-		$value = get_transient( 'oc_' . $key );
+		$value = get_transient( 'dai_' . $key );
 		return false === $value ? null : $value;
 	}
 
 	public function set( string $key, $value, int $ttl ): void {
-		set_transient( 'oc_' . $key, $value, $ttl );
+		set_transient( 'dai_' . $key, $value, $ttl );
 	}
 }
 
@@ -72,7 +72,7 @@ final class WpHttp implements Http {
 				'timeout'             => 5,
 				'limit_response_size' => $max_bytes,
 				'headers'             => array( 'Accept' => 'application/json' ),
-				'user-agent'          => 'OpenConcierge/' . OPEN_CONCIERGE_VERSION . '; ' . home_url( '/' ),
+				'user-agent'          => 'DoormanAi/' . DOORMAN_AI_VERSION . '; ' . home_url( '/' ),
 			)
 		);
 		return is_wp_error( $response ) ? null : array(
@@ -103,7 +103,7 @@ final class WpKnowledge implements Knowledge {
 	private const STOPWORDS = array( 'the', 'and', 'for', 'are', 'with', 'you', 'your', 'that', 'this', 'what', 'when', 'where', 'which', 'how', 'can', 'does', 'have', 'has', 'from', 'about', 'user', 'users', 'wants', 'want', 'would', 'like', 'please', 'personal', 'agent', 'words', 'own', 'their', 'they', 'them', 'there', 'who', 'why', 'will', 'was', 'were', 'not', 'but', 'any', 'all', 'les', 'des', 'une', 'est', 'pour', 'que', 'qui', 'dans', 'avec', 'sur', 'vous', 'votre' );
 
 	public function overview(): string {
-		$cached = get_transient( 'oc_overview' );
+		$cached = get_transient( 'dai_overview' );
 		if ( is_string( $cached ) ) {
 			return $cached;
 		}
@@ -133,7 +133,7 @@ final class WpKnowledge implements Knowledge {
 			}
 		}
 		$overview = implode( "\n", $lines );
-		set_transient( 'oc_overview', $overview, 10 * MINUTE_IN_SECONDS );
+		set_transient( 'dai_overview', $overview, 10 * MINUTE_IN_SECONDS );
 		return $overview;
 	}
 
@@ -204,7 +204,7 @@ final class BudgetedBrain implements Brain {
 
 	public function reply( array $messages, array $context ): string {
 		if ( ! $this->limits->allow( 'replies_' . gmdate( 'Ymd' ), $this->daily, DAY_IN_SECONDS ) ) {
-			return __( 'The assistant has answered as many questions as it can today. Please try again tomorrow, or use the contact page.', 'open-concierge' );
+			return __( 'The assistant has answered as many questions as it can today. Please try again tomorrow, or use the contact page.', 'doorman-ai' );
 		}
 		return $this->inner->reply( $messages, $context );
 	}

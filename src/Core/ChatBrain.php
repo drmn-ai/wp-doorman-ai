@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 /**
  * Writes replies with any chat-completions API in the OpenAI format: xAI (Grok), OpenAI,

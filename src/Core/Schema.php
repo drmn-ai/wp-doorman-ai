@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 /** The tables the core needs. Written in MySQL's dialect, which WordPress and most PHP platforms use. */
 final class Schema {

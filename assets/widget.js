@@ -1,8 +1,8 @@
-/* Open Concierge widget: chat and voice for website visitors. No dependencies. */
+/* DooRMaN.ai widget: chat and voice for website visitors. No dependencies. */
 ( function () {
 	'use strict';
-	const cfg = window.OpenConcierge;
-	if ( ! cfg || document.querySelector( 'open-concierge-widget' ) ) {
+	const cfg = window.DoormanAi;
+	if ( ! cfg || document.querySelector( 'doorman-ai-widget' ) ) {
 		return;
 	}
 	const t = cfg.text;
@@ -180,7 +180,7 @@ form svg { width: 18px; height: 18px; }
 				ws.onopen = () => {
 					ws.send( JSON.stringify( { type: 'session.update', session: data.session } ) );
 					const source = call.ctx.createMediaStreamSource( call.stream );
-					const mic = new AudioWorkletNode( call.ctx, 'open-concierge-mic' );
+					const mic = new AudioWorkletNode( call.ctx, 'doorman-ai-mic' );
 					mic.port.onmessage = ( e ) => {
 						if ( ws.readyState === 1 ) {
 							ws.send( JSON.stringify( { type: 'input_audio_buffer.append', audio: toBase64( e.data ) } ) );
@@ -287,7 +287,7 @@ form svg { width: 18px; height: 18px; }
 		return btoa( s );
 	}
 
-	customElements.define( 'open-concierge-widget', Widget );
-	const mount = () => document.body.appendChild( document.createElement( 'open-concierge-widget' ) );
+	customElements.define( 'doorman-ai-widget', Widget );
+	const mount = () => document.body.appendChild( document.createElement( 'doorman-ai-widget' ) );
 	if ( document.body ) { mount(); } else { document.addEventListener( 'DOMContentLoaded', mount ); }
 } )();

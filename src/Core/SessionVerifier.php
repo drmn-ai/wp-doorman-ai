@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 /**
  * Verifies the `Poppy-Session` header (spec 5.2 and 5.3) for a Company with no OAuth issuer:

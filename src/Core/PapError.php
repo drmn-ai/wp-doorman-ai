@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 /**
  * A protocol error that maps to an HTTP status and a JSON body with an `error` code.

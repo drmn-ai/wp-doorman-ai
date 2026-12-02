@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 /**
  * Fetches and caches a Personal Agent's client metadata document and key set (spec 4.1).

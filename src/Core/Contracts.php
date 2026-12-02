@@ -5,11 +5,11 @@
 
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 /** A SQL database. Statements use `?` placeholders only. */
 interface Db {
-	/** Table name prefix, such as `wp_openconcierge_`. */
+	/** Table name prefix, such as `wp_doormanai_`. */
 	public function prefix(): string;
 
 	/**

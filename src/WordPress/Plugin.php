@@ -2,25 +2,26 @@
 /**
  * Wires the core to WordPress.
  *
- * @package OpenConcierge
+ * @package DoormanAi
  */
 
 declare(strict_types=1);
 
-namespace OpenConcierge\WordPress;
+namespace DoormanAi\WordPress;
 
-use OpenConcierge\Core\AgentDirectory;
-use OpenConcierge\Core\ChatBrain;
-use OpenConcierge\Core\Conversations;
-use OpenConcierge\Core\Schema;
-use OpenConcierge\Core\SessionVerifier;
+use DoormanAi\Core\AgentDirectory;
+use DoormanAi\Core\ChatBrain;
+use DoormanAi\Core\Conversations;
+use DoormanAi\Core\Schema;
+use DoormanAi\Core\SessionVerifier;
 
 require_once __DIR__ . '/Adapters.php';
+require_once __DIR__ . '/Migration.php';
 
 final class Plugin {
 
-	public const OPTION     = 'open_concierge_settings';
-	public const NAMESPACE  = 'open-concierge/v1';
+	public const OPTION     = 'doorman_ai_settings';
+	public const NAMESPACE  = 'doorman-ai/v1';
 	private const DB_VERSION = '1';
 
 	private static ?Plugin $instance = null;
@@ -36,8 +37,23 @@ final class Plugin {
 	}
 
 	public function boot(): void {
+		// Plugins load in turn, so whether Open Concierge is also active is known only once all have.
+		if ( did_action( 'plugins_loaded' ) ) {
+			$this->start();
+			return;
+		}
+		add_action( 'plugins_loaded', array( $this, 'start' ) );
+	}
+
+	public function start(): void {
+		if ( Migration::legacyActive() ) {
+			// Open Concierge still answers on this site. Stand aside until it is deactivated.
+			add_action( 'admin_notices', array( Migration::class, 'notice' ) );
+			return;
+		}
+		Migration::maybeRun();
 		add_action( 'init', array( $this, 'maybeInstall' ), 1 );
-		add_action( 'open_concierge_tidy', array( $this, 'tidy' ) );
+		add_action( 'doorman_ai_tidy', array( $this, 'tidy' ) );
 		add_action( 'shutdown', array( $this, 'runJobs' ), 0 );
 
 		( new Discovery( $this ) )->register();
@@ -80,10 +96,20 @@ final class Plugin {
 		if ( null === $settings || did_action( 'update_option_' . self::OPTION ) ) {
 			$settings = array_merge( self::defaults(), (array) get_option( self::OPTION, array() ) );
 		}
-		if ( 'api_key' === $key && defined( 'OPEN_CONCIERGE_API_KEY' ) ) {
-			return (string) OPEN_CONCIERGE_API_KEY;
+		if ( 'api_key' === $key && null !== self::apiKeyConstant() ) {
+			return (string) constant( self::apiKeyConstant() );
 		}
 		return $settings[ $key ] ?? null;
+	}
+
+	/** The wp-config.php constant that holds the API key, if any. The old name still works after the rename. */
+	public static function apiKeyConstant(): ?string {
+		foreach ( array( 'DOORMAN_AI_API_KEY', 'OPEN_CONCIERGE_API_KEY' ) as $name ) {
+			if ( defined( $name ) ) {
+				return $name;
+			}
+		}
+		return null;
 	}
 
 	public function siteName(): string {
@@ -106,7 +132,7 @@ final class Plugin {
 	public function voiceReady(): bool {
 		$ready = (bool) $this->setting( 'voice_enabled' ) && '' !== (string) $this->setting( 'api_key' )
 			&& 'api.x.ai' === wp_parse_url( (string) $this->setting( 'base_url' ), PHP_URL_HOST );
-		return (bool) apply_filters( 'open_concierge_voice_ready', $ready );
+		return (bool) apply_filters( 'doorman_ai_voice_ready', $ready );
 	}
 
 	// ---------------------------------------------------------------- services
@@ -148,7 +174,7 @@ final class Plugin {
 
 	public function brain(): BudgetedBrain {
 		return $this->services['brain'] ??= new BudgetedBrain(
-			apply_filters( 'open_concierge_brain', $this->chatBrain(), $this ),
+			apply_filters( 'doorman_ai_brain', $this->chatBrain(), $this ),
 			$this->limits(),
 			(int) $this->setting( 'daily_replies' )
 		);
@@ -162,7 +188,7 @@ final class Plugin {
 			'https://' . $this->domain(),
 			array(
 				'block' => array_filter( array_map( 'trim', explode( "\n", strtolower( (string) $this->setting( 'blocked_agents' ) ) ) ) ),
-				'rate'  => (int) apply_filters( 'open_concierge_agent_rate', 300 ),
+				'rate'  => (int) apply_filters( 'doorman_ai_agent_rate', 300 ),
 			)
 		);
 	}
@@ -174,10 +200,10 @@ final class Plugin {
 			$this->brain(),
 			array( $this, 'defer' ),
 			array(
-				'max_wait'       => (int) apply_filters( 'open_concierge_max_wait', 25 ),
+				'max_wait'       => (int) apply_filters( 'doorman_ai_max_wait', 25 ),
 				'assistant_name' => (string) $this->setting( 'assistant_name' ),
-				'no_person'      => '' !== $no_person ? $no_person : __( 'No one is available to join this conversation right now. I can keep helping here, or you can reach the team through the contact details on the website.', 'open-concierge' ),
-				'unavailable'    => __( 'Sorry, I can\'t answer right now. Please try again later.', 'open-concierge' ),
+				'no_person'      => '' !== $no_person ? $no_person : __( 'No one is available to join this conversation right now. I can keep helping here, or you can reach the team through the contact details on the website.', 'doorman-ai' ),
+				'unavailable'    => __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' ),
 			)
 		);
 	}
@@ -216,19 +242,20 @@ final class Plugin {
 	// ---------------------------------------------------------------- lifecycle
 
 	public static function activate(): void {
+		Migration::maybeRun();
 		self::instance()->install();
-		if ( ! wp_next_scheduled( 'open_concierge_tidy' ) ) {
-			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'open_concierge_tidy' );
+		if ( ! wp_next_scheduled( 'doorman_ai_tidy' ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'doorman_ai_tidy' );
 		}
-		set_transient( 'open_concierge_activated', 1, 60 );
+		set_transient( 'doorman_ai_activated', 1, 60 );
 	}
 
 	public static function deactivate(): void {
-		wp_clear_scheduled_hook( 'open_concierge_tidy' );
+		wp_clear_scheduled_hook( 'doorman_ai_tidy' );
 	}
 
 	public function maybeInstall(): void {
-		if ( self::DB_VERSION !== get_option( 'open_concierge_db_version' ) ) {
+		if ( self::DB_VERSION !== get_option( 'doorman_ai_db_version' ) ) {
 			$this->install();
 		}
 	}
@@ -239,7 +266,7 @@ final class Plugin {
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
 			$wpdb->query( $statement );
 		}
-		update_option( 'open_concierge_db_version', self::DB_VERSION, false );
+		update_option( 'doorman_ai_db_version', self::DB_VERSION, false );
 	}
 
 	/** Closes conversations idle for a day and deletes closed ones after 90 days. */

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace OpenConcierge\Core;
+namespace DoormanAi\Core;
 
 use phpseclib3\Crypt\EC;
 use phpseclib3\Crypt\PublicKeyLoader;

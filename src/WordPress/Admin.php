@@ -1,33 +1,33 @@
 <?php
 /**
- * Settings → Open Concierge: one key to paste, a status checklist, and a log of agent conversations.
+ * Settings → DooRMaN.ai: one key to paste, a status checklist, and a log of agent conversations.
  *
- * @package OpenConcierge
+ * @package DoormanAi
  */
 
 declare(strict_types=1);
 
-namespace OpenConcierge\WordPress;
+namespace DoormanAi\WordPress;
 
 final class Admin {
 
-	private const PAGE = 'open-concierge';
+	private const PAGE = 'doorman-ai';
 
 	public function __construct( private Plugin $plugin ) {}
 
 	public function register(): void {
 		add_action( 'admin_menu', array( $this, 'menu' ) );
 		add_action( 'admin_init', array( $this, 'init' ) );
-		add_filter( 'plugin_action_links_' . plugin_basename( OPEN_CONCIERGE_FILE ), array( $this, 'links' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( DOORMAN_AI_FILE ), array( $this, 'links' ) );
 	}
 
 	public function menu(): void {
-		add_options_page( 'Open Concierge', 'Open Concierge', 'manage_options', self::PAGE, array( $this, 'page' ) );
+		add_options_page( 'DooRMaN.ai', 'DooRMaN.ai', 'manage_options', self::PAGE, array( $this, 'page' ) );
 	}
 
 	/** @param array<int,string> $links */
 	public function links( array $links ): array {
-		array_unshift( $links, '<a href="' . esc_url( admin_url( 'options-general.php?page=' . self::PAGE ) ) . '">' . esc_html__( 'Settings', 'open-concierge' ) . '</a>' );
+		array_unshift( $links, '<a href="' . esc_url( admin_url( 'options-general.php?page=' . self::PAGE ) ) . '">' . esc_html__( 'Settings', 'doorman-ai' ) . '</a>' );
 		return $links;
 	}
 
@@ -42,8 +42,8 @@ final class Admin {
 			)
 		);
 		// Straight to the settings page after activation, so the key is the next click.
-		if ( get_transient( 'open_concierge_activated' ) && current_user_can( 'manage_options' ) && ! isset( $_GET['activate-multi'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
-			delete_transient( 'open_concierge_activated' );
+		if ( get_transient( 'doorman_ai_activated' ) && current_user_can( 'manage_options' ) && ! isset( $_GET['activate-multi'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			delete_transient( 'doorman_ai_activated' );
 			wp_safe_redirect( admin_url( 'options-general.php?page=' . self::PAGE ) );
 			exit;
 		}
@@ -82,8 +82,8 @@ final class Admin {
 		$out['daily_voice']   = max( 0, min( 10000, (int) ( $input['daily_voice'] ?? 40 ) ) );
 		$out['voice_minutes'] = max( 1, min( 25, (int) ( $input['voice_minutes'] ?? 5 ) ) );
 
-		delete_transient( 'oc_overview' );
-		delete_transient( 'open_concierge_provider_check' );
+		delete_transient( 'dai_overview' );
+		delete_transient( 'doorman_ai_provider_check' );
 		return $out;
 	}
 
@@ -98,10 +98,10 @@ final class Admin {
 		$key  = (string) $p->setting( 'api_key' );
 		?>
 		<div class="wrap">
-			<h1>Open Concierge</h1>
-			<p><?php esc_html_e( 'A chat and voice assistant for your visitors, and a Personal Agent Protocol endpoint for their AI agents.', 'open-concierge' ); ?></p>
+			<h1>DooRMaN.ai</h1>
+			<p><?php esc_html_e( 'A chat and voice assistant for your visitors, and a Personal Agent Protocol endpoint for their AI agents.', 'doorman-ai' ); ?></p>
 
-			<h2><?php esc_html_e( 'Status', 'open-concierge' ); ?></h2>
+			<h2><?php esc_html_e( 'Status', 'doorman-ai' ); ?></h2>
 			<table class="widefat striped" style="max-width:900px">
 				<tbody>
 				<?php foreach ( $this->status() as $row ) : ?>
@@ -116,69 +116,70 @@ final class Admin {
 
 			<form method="post" action="options.php">
 				<?php settings_fields( self::PAGE ); ?>
-				<h2><?php esc_html_e( 'AI provider', 'open-concierge' ); ?></h2>
+				<h2><?php esc_html_e( 'AI provider', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<tr>
-						<th scope="row"><label for="fd-key"><?php esc_html_e( 'API key', 'open-concierge' ); ?></label></th>
+						<th scope="row"><label for="fd-key"><?php esc_html_e( 'API key', 'doorman-ai' ); ?></label></th>
 						<td>
-							<?php if ( defined( 'OPEN_CONCIERGE_API_KEY' ) ) : ?>
-								<p><?php esc_html_e( 'Set in wp-config.php with OPEN_CONCIERGE_API_KEY.', 'open-concierge' ); ?></p>
+							<?php if ( null !== Plugin::apiKeyConstant() ) : ?>
+								<?php /* translators: %s: constant name */ ?>
+								<p><?php echo esc_html( sprintf( __( 'Set in wp-config.php with %s.', 'doorman-ai' ), Plugin::apiKeyConstant() ) ); ?></p>
 							<?php else : ?>
 								<input id="fd-key" type="password" class="regular-text" autocomplete="off" name="<?php echo esc_attr( $name ); ?>[api_key]" value="<?php echo esc_attr( '' !== $key ? str_repeat( '•', 12 ) . substr( $key, -4 ) : '' ); ?>">
-								<p class="description"><?php echo wp_kses( __( 'An xAI key from <a href="https://console.x.ai/" target="_blank">console.x.ai</a>. It powers chat and voice, and is billed to your xAI account. It is stored in this site\'s database.', 'open-concierge' ), array( 'a' => array( 'href' => array(), 'target' => array() ) ) ); ?></p>
+								<p class="description"><?php echo wp_kses( __( 'An xAI key from <a href="https://console.x.ai/" target="_blank">console.x.ai</a>. It powers chat and voice, and is billed to your xAI account. It is stored in this site\'s database.', 'doorman-ai' ), array( 'a' => array( 'href' => array(), 'target' => array() ) ) ); ?></p>
 								<?php if ( '' !== $key ) : ?>
-									<label><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[forget_key]" value="1"> <?php esc_html_e( 'Remove the saved key', 'open-concierge' ); ?></label>
+									<label><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[forget_key]" value="1"> <?php esc_html_e( 'Remove the saved key', 'doorman-ai' ); ?></label>
 								<?php endif; ?>
 							<?php endif; ?>
 						</td>
 					</tr>
 					<?php
-					$this->text( 'model', __( 'Chat model', 'open-concierge' ) );
-					$this->text( 'base_url', __( 'API address', 'open-concierge' ), __( 'Any provider with an OpenAI-style chat completions API works for chat. Voice needs xAI.', 'open-concierge' ) );
+					$this->text( 'model', __( 'Chat model', 'doorman-ai' ) );
+					$this->text( 'base_url', __( 'API address', 'doorman-ai' ), __( 'Any provider with an OpenAI-style chat completions API works for chat. Voice needs xAI.', 'doorman-ai' ) );
 					?>
 				</table>
 
-				<h2><?php esc_html_e( 'On your website', 'open-concierge' ); ?></h2>
+				<h2><?php esc_html_e( 'On your website', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
-					$this->checkbox( 'chat_enabled', __( 'Chat', 'open-concierge' ), __( 'Show the chat assistant to visitors', 'open-concierge' ) );
-					$this->checkbox( 'voice_enabled', __( 'Voice', 'open-concierge' ), __( 'Let visitors talk to the assistant', 'open-concierge' ) );
-					$this->text( 'assistant_name', __( 'Assistant name', 'open-concierge' ), __( 'Optional. Shown in the widget and to personal agents.', 'open-concierge' ) );
-					$this->text( 'greeting', __( 'Greeting', 'open-concierge' ), __( 'Optional first message in the widget.', 'open-concierge' ) );
-					$this->textarea( 'instructions', __( 'Instructions', 'open-concierge' ), __( 'Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products.', 'open-concierge' ) );
+					$this->checkbox( 'chat_enabled', __( 'Chat', 'doorman-ai' ), __( 'Show the chat assistant to visitors', 'doorman-ai' ) );
+					$this->checkbox( 'voice_enabled', __( 'Voice', 'doorman-ai' ), __( 'Let visitors talk to the assistant', 'doorman-ai' ) );
+					$this->text( 'assistant_name', __( 'Assistant name', 'doorman-ai' ), __( 'Optional. Shown in the widget and to personal agents.', 'doorman-ai' ) );
+					$this->text( 'greeting', __( 'Greeting', 'doorman-ai' ), __( 'Optional first message in the widget.', 'doorman-ai' ) );
+					$this->textarea( 'instructions', __( 'Instructions', 'doorman-ai' ), __( 'Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products.', 'doorman-ai' ) );
 					?>
 					<tr>
-						<th scope="row"><label for="fd-color"><?php esc_html_e( 'Color', 'open-concierge' ); ?></label></th>
+						<th scope="row"><label for="fd-color"><?php esc_html_e( 'Color', 'doorman-ai' ); ?></label></th>
 						<td><input id="fd-color" type="color" name="<?php echo esc_attr( $name ); ?>[color]" value="<?php echo esc_attr( (string) $p->setting( 'color' ) ); ?>"></td>
 					</tr>
 					<?php
-					$this->text( 'voice_name', __( 'Voice', 'open-concierge' ) );
-					$this->text( 'voice_model', __( 'Voice model', 'open-concierge' ) );
+					$this->text( 'voice_name', __( 'Voice', 'doorman-ai' ) );
+					$this->text( 'voice_model', __( 'Voice model', 'doorman-ai' ) );
 					?>
 				</table>
 
-				<h2><?php esc_html_e( 'For personal AI agents', 'open-concierge' ); ?></h2>
+				<h2><?php esc_html_e( 'For personal AI agents', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
-					$this->checkbox( 'agents_enabled', __( 'Personal Agent Protocol', 'open-concierge' ), __( 'Let people\'s AI agents find this site and ask its assistant questions', 'open-concierge' ) );
-					$this->textarea( 'description', __( 'What the assistant can help with', 'open-concierge' ), __( 'Optional. Personal agents read this to decide whether to ask. Published in poppy.json.', 'open-concierge' ), 2 );
-					$this->textarea( 'no_person', __( 'When an agent asks for a person', 'open-concierge' ), __( 'Optional. No live handoff yet, so the assistant says this instead. Add how to reach you and when.', 'open-concierge' ), 2 );
-					$this->textarea( 'blocked_agents', __( 'Blocked agents', 'open-concierge' ), __( 'One host per line, such as agent.example. Requests from these personal agents are refused.', 'open-concierge' ), 2 );
+					$this->checkbox( 'agents_enabled', __( 'Personal Agent Protocol', 'doorman-ai' ), __( 'Let people\'s AI agents find this site and ask its assistant questions', 'doorman-ai' ) );
+					$this->textarea( 'description', __( 'What the assistant can help with', 'doorman-ai' ), __( 'Optional. Personal agents read this to decide whether to ask. Published in poppy.json.', 'doorman-ai' ), 2 );
+					$this->textarea( 'no_person', __( 'When an agent asks for a person', 'doorman-ai' ), __( 'Optional. No live handoff yet, so the assistant says this instead. Add how to reach you and when.', 'doorman-ai' ), 2 );
+					$this->textarea( 'blocked_agents', __( 'Blocked agents', 'doorman-ai' ), __( 'One host per line, such as agent.example. Requests from these personal agents are refused.', 'doorman-ai' ), 2 );
 					?>
 				</table>
 
-				<h2><?php esc_html_e( 'Spending limits', 'open-concierge' ); ?></h2>
+				<h2><?php esc_html_e( 'Spending limits', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
-					$this->number( 'daily_replies', __( 'Replies per day', 'open-concierge' ), __( 'Chat and agent replies combined. After this, the assistant says it is done for the day.', 'open-concierge' ) );
-					$this->number( 'daily_voice', __( 'Voice calls per day', 'open-concierge' ) );
-					$this->number( 'voice_minutes', __( 'Minutes per voice call', 'open-concierge' ), __( 'The widget ends the call after this long.', 'open-concierge' ) );
+					$this->number( 'daily_replies', __( 'Replies per day', 'doorman-ai' ), __( 'Chat and agent replies combined. After this, the assistant says it is done for the day.', 'doorman-ai' ) );
+					$this->number( 'daily_voice', __( 'Voice calls per day', 'doorman-ai' ) );
+					$this->number( 'voice_minutes', __( 'Minutes per voice call', 'doorman-ai' ), __( 'The widget ends the call after this long.', 'doorman-ai' ) );
 					?>
 				</table>
 				<?php submit_button(); ?>
 			</form>
 
-			<h2><?php esc_html_e( 'Recent conversations with personal agents', 'open-concierge' ); ?></h2>
+			<h2><?php esc_html_e( 'Recent conversations with personal agents', 'doorman-ai' ); ?></h2>
 			<?php $this->conversations(); ?>
 		</div>
 		<?php
@@ -190,10 +191,10 @@ final class Admin {
 		$rows = array();
 
 		$https  = 'https' === wp_parse_url( home_url(), PHP_URL_SCHEME );
-		$rows[] = array( $https, 'HTTPS', $https ? __( 'Your site address uses HTTPS.', 'open-concierge' ) : __( 'Personal agents and voice need HTTPS. Change your site address to https:// in Settings → General.', 'open-concierge' ) );
+		$rows[] = array( $https, 'HTTPS', $https ? __( 'Your site address uses HTTPS.', 'doorman-ai' ) : __( 'Personal agents and voice need HTTPS. Change your site address to https:// in Settings → General.', 'doorman-ai' ) );
 
 		$pretty = '' !== (string) get_option( 'permalink_structure' );
-		$rows[] = array( $pretty, __( 'Permalinks', 'open-concierge' ), $pretty ? __( 'Pretty permalinks are on.', 'open-concierge' ) : __( 'Choose any structure other than "Plain" in Settings → Permalinks.', 'open-concierge' ) );
+		$rows[] = array( $pretty, __( 'Permalinks', 'doorman-ai' ), $pretty ? __( 'Pretty permalinks are on.', 'doorman-ai' ) : __( 'Choose any structure other than "Plain" in Settings → Permalinks.', 'doorman-ai' ) );
 
 		if ( $p->setting( 'agents_enabled' ) ) {
 			$url   = set_url_scheme( home_url( '/.well-known/poppy.json' ), 'https' );
@@ -206,37 +207,37 @@ final class Admin {
 				$found    = is_array( $document ) && ( $document['organization']['domain'] ?? '' ) === $p->domain();
 			}
 			$note = $found
-				? __( 'Personal agents can find your site at', 'open-concierge' ) . ' ' . $link
+				? __( 'Personal agents can find your site at', 'doorman-ai' ) . ' ' . $link
 				: ( $url !== $root
-					? __( 'WordPress is installed in a subfolder, so it can\'t serve the file at the top of your domain. Add a rewrite from this address to WordPress:', 'open-concierge' ) . ' ' . $link
-					: __( 'This address did not return the discovery file. If your server handles /.well-known/ itself, send it to WordPress:', 'open-concierge' ) . ' ' . $link );
-			$rows[] = array( $found, __( 'Discovery file', 'open-concierge' ), $note );
+					? __( 'WordPress is installed in a subfolder, so it can\'t serve the file at the top of your domain. Add a rewrite from this address to WordPress:', 'doorman-ai' ) . ' ' . $link
+					: __( 'This address did not return the discovery file. If your server handles /.well-known/ itself, send it to WordPress:', 'doorman-ai' ) . ' ' . $link );
+			$rows[] = array( $found, __( 'Discovery file', 'doorman-ai' ), $note );
 		}
 
 		$key = '' !== (string) $p->setting( 'api_key' );
 		if ( ! $key ) {
-			$rows[] = array( false, __( 'AI provider', 'open-concierge' ), __( 'Paste your API key below to turn the assistant on.', 'open-concierge' ) );
+			$rows[] = array( false, __( 'AI provider', 'doorman-ai' ), __( 'Paste your API key below to turn the assistant on.', 'doorman-ai' ) );
 		} else {
-			$check = get_transient( 'open_concierge_provider_check' );
+			$check = get_transient( 'doorman_ai_provider_check' );
 			if ( ! is_array( $check ) ) {
 				try {
 					$p->chatBrain()->reply( array( array( 'role' => 'user', 'content' => 'Reply with the single word: ready' ) ), array( 'channel' => 'web' ) );
-					$check = array( true, __( 'Connected. The assistant answered a test question.', 'open-concierge' ) );
+					$check = array( true, __( 'Connected. The assistant answered a test question.', 'doorman-ai' ) );
 				} catch ( \Throwable $e ) {
 					/* translators: %s: error message */
-					$check = array( false, sprintf( __( 'The test question failed: %s Check the key, the model name, and your provider balance.', 'open-concierge' ), $e->getMessage() ) );
+					$check = array( false, sprintf( __( 'The test question failed: %s Check the key, the model name, and your provider balance.', 'doorman-ai' ), $e->getMessage() ) );
 				}
-				set_transient( 'open_concierge_provider_check', $check, 10 * MINUTE_IN_SECONDS );
+				set_transient( 'doorman_ai_provider_check', $check, 10 * MINUTE_IN_SECONDS );
 			}
-			$rows[] = array( (bool) $check[0], __( 'AI provider', 'open-concierge' ), esc_html( (string) $check[1] ) );
+			$rows[] = array( (bool) $check[0], __( 'AI provider', 'doorman-ai' ), esc_html( (string) $check[1] ) );
 		}
 
 		if ( $p->setting( 'voice_enabled' ) && $key && ! $p->voiceReady() ) {
-			$rows[] = array( false, __( 'Voice', 'open-concierge' ), __( 'Voice works with xAI only for now. Set the API address to https://api.x.ai/v1 or turn voice off.', 'open-concierge' ) );
+			$rows[] = array( false, __( 'Voice', 'doorman-ai' ), __( 'Voice works with xAI only for now. Set the API address to https://api.x.ai/v1 or turn voice off.', 'doorman-ai' ) );
 		}
 		$used   = $p->limits()->used( 'replies_' . gmdate( 'Ymd' ) );
 		/* translators: 1: replies used, 2: daily limit */
-		$rows[] = array( true, __( 'Today', 'open-concierge' ), sprintf( __( '%1$d of %2$d replies used.', 'open-concierge' ), $used, (int) $p->setting( 'daily_replies' ) ) );
+		$rows[] = array( true, __( 'Today', 'doorman-ai' ), sprintf( __( '%1$d of %2$d replies used.', 'doorman-ai' ), $used, (int) $p->setting( 'daily_replies' ) ) );
 		return $rows;
 	}
 
@@ -244,7 +245,7 @@ final class Admin {
 		$db   = $this->plugin->db();
 		$rows = $db->all( 'SELECT id, client_name, client_id, closed, updated_at FROM ' . $db->prefix() . 'conversations ORDER BY updated_at DESC LIMIT 15' );
 		if ( ! $rows ) {
-			echo '<p>' . esc_html__( 'None yet. They appear here when a personal agent talks to your site.', 'open-concierge' ) . '</p>';
+			echo '<p>' . esc_html__( 'None yet. They appear here when a personal agent talks to your site.', 'doorman-ai' ) . '</p>';
 			return;
 		}
 		foreach ( $rows as $row ) {
@@ -252,11 +253,11 @@ final class Admin {
 			echo '<details style="max-width:900px;background:#fff;border:1px solid #c3c4c7;padding:8px 12px;margin:6px 0"><summary><strong>' . esc_html( (string) $row['client_name'] ) . '</strong> · '
 				. esc_html( (string) wp_parse_url( (string) $row['client_id'], PHP_URL_HOST ) ) . ' · '
 				/* translators: %s: time difference */
-				. esc_html( sprintf( __( '%s ago', 'open-concierge' ), human_time_diff( (int) $row['updated_at'] ) ) )
-				. ( (int) $row['closed'] ? ' · ' . esc_html__( 'closed', 'open-concierge' ) : '' ) . '</summary>';
+				. esc_html( sprintf( __( '%s ago', 'doorman-ai' ), human_time_diff( (int) $row['updated_at'] ) ) )
+				. ( (int) $row['closed'] ? ' · ' . esc_html__( 'closed', 'doorman-ai' ) : '' ) . '</summary>';
 			foreach ( $events as $event ) {
 				$message = json_decode( (string) $event['body'], true )['message'] ?? array();
-				$who     = 'company' === ( $message['role'] ?? '' ) ? __( 'Your assistant', 'open-concierge' ) : ( 'human' === ( $message['author']['type'] ?? '' ) ? __( 'Their user', 'open-concierge' ) : __( 'Their agent', 'open-concierge' ) );
+				$who     = 'company' === ( $message['role'] ?? '' ) ? __( 'Your assistant', 'doorman-ai' ) : ( 'human' === ( $message['author']['type'] ?? '' ) ? __( 'Their user', 'doorman-ai' ) : __( 'Their agent', 'doorman-ai' ) );
 				$text    = (string) ( $message['text'] ?? '' );
 				if ( isset( $message['data'] ) ) {
 					$text .= ' ' . wp_json_encode( $message['data'] );
