@@ -27,37 +27,72 @@ final class Migration {
 		return defined( 'OPEN_CONCIERGE_VERSION' );
 	}
 
-	/** Runs the move once, when there is something to move and Open Concierge no longer runs. */
+	/**
+	 * Runs the move once, when there is something to move and Open Concierge no longer runs.
+	 *
+	 * Several page loads can arrive here at the same moment right after Open Concierge is
+	 * deactivated. Before 0.2.1 they each moved the tables, and one could drop the table another
+	 * had just moved into place. A database lock now lets one load do the move while the others skip it.
+	 */
 	public static function maybeRun(): void {
 		if ( get_option( self::DONE_OPTION ) || self::legacyActive() ) {
 			return;
 		}
+		Tables::locked(
+			static function (): void {
+				global $wpdb;
+				// The load that held the lock before this one may have finished the move.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				if ( null !== $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::DONE_OPTION ) ) ) {
+					return;
+				}
+				$legacy = get_option( self::LEGACY_OPTION, null );
+				if ( is_array( $legacy ) && false === get_option( Plugin::OPTION, false ) ) {
+					add_option( Plugin::OPTION, $legacy );
+				}
+				self::moveTables();
+				if ( false !== get_option( self::LEGACY_DB_OPTION, false ) ) {
+					delete_option( self::LEGACY_DB_OPTION ); // Its tables are gone, so Open Concierge rebuilds them if it is ever turned back on.
+				}
+				update_option( self::DONE_OPTION, DOORMAN_AI_VERSION, false );
+				delete_option( Plugin::DB_VERSION_OPTION ); // Check the moved tables on this load.
+			}
+		);
+	}
+
+	/**
+	 * Moves each Open Concierge table into DooRMaN.ai's name, unless DooRMaN.ai already has data there.
+	 * Also called by repair, to adopt an Open Concierge table left behind next to a missing one.
+	 * Callers hold the tables lock.
+	 */
+	public static function moveTables(): void {
 		global $wpdb;
-		$legacy = get_option( self::LEGACY_OPTION, null );
-		if ( is_array( $legacy ) && false === get_option( Plugin::OPTION, false ) ) {
-			add_option( Plugin::OPTION, $legacy );
+		if ( self::legacyActive() ) {
+			return;
 		}
 		foreach ( Schema::TABLES as $table ) {
 			$old = $wpdb->prefix . self::LEGACY_TABLES . $table;
 			$new = $wpdb->prefix . 'doormanai_' . $table;
-			if ( ! self::tableExists( $old ) ) {
+			if ( ! Tables::exists( $old ) ) {
 				continue;
 			}
-			if ( self::tableExists( $new ) ) {
+			if ( Tables::exists( $new ) ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 				if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$new}`" ) > 0 ) {
 					continue; // DooRMaN.ai already has its own data here, so leave both tables alone.
 				}
+				// Swap in one statement, so there is never a moment with no table under the new name.
+				$spare = substr( $new . '_empty_' . gmdate( 'YmdHis' ), 0, 64 );
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange
-				$wpdb->query( "DROP TABLE `{$new}`" );
+				if ( false !== $wpdb->query( "RENAME TABLE `{$new}` TO `{$spare}`, `{$old}` TO `{$new}`" ) ) {
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange
+					$wpdb->query( "DROP TABLE IF EXISTS `{$spare}`" );
+				}
+				continue;
 			}
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange
-			$wpdb->query( "ALTER TABLE `{$old}` RENAME TO `{$new}`" );
+			$wpdb->query( "RENAME TABLE `{$old}` TO `{$new}`" );
 		}
-		if ( false !== get_option( self::LEGACY_DB_OPTION, false ) ) {
-			delete_option( self::LEGACY_DB_OPTION ); // Its tables are gone, so Open Concierge rebuilds them if it is ever turned back on.
-		}
-		update_option( self::DONE_OPTION, DOORMAN_AI_VERSION, false );
 	}
 
 	/** Asks the admin to deactivate Open Concierge, which DooRMaN.ai replaces. */
@@ -66,11 +101,5 @@ final class Migration {
 			return;
 		}
 		echo '<div class="notice notice-warning"><p>' . esc_html__( 'DooRMaN.ai is the new name of Open Concierge. Deactivate Open Concierge to finish the switch: DooRMaN.ai then takes over its settings and conversation log, and starts answering visitors and agents.', 'doorman-ai' ) . '</p></div>';
-	}
-
-	private static function tableExists( string $table ): bool {
-		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		return $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
 	}
 }

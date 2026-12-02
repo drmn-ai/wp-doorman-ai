@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.2.0
+Stable tag: 0.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -42,6 +42,12 @@ DooRMaN.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.2.1 =
+* Fixed: switching from Open Concierge could lose database tables when several page loads arrived at the same moment, after which every personal agent was refused with "This Session JWT was already used." The move now runs in one page load at a time.
+* DooRMaN.ai now checks its tables on update and repairs them: it creates missing ones, adopts an Open Concierge table left behind, and sets a table in an old layout aside under a new name, so its data is kept, before starting a fresh one.
+* A database that refuses a write now gets a server_error answer, a line in the PHP error log, and an immediate repair, rather than being reported to the agent as a replayed Session JWT.
+* Settings → DooRMaN.ai shows a Database row with the state of the tables and any recent repair.
 
 = 0.2.0 =
 * Renamed from Open Concierge to DooRMaN.ai, with a one-time move of the old settings and data.

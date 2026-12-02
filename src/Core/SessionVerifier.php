@@ -95,14 +95,7 @@ final class SessionVerifier {
 		}
 
 		// 4. Replays: each jti is accepted once within the window.
-		$this->db->run( 'DELETE FROM ' . $this->db->prefix() . 'jtis WHERE expires < ?', array( $now ) );
-		$fresh = $this->db->run(
-			'INSERT INTO ' . $this->db->prefix() . 'jtis (jkey, expires) VALUES (?, ?)',
-			array( hash( 'sha256', $client_id . "\n" . $p['jti'] ), $now + $window + 2 * $skew )
-		);
-		if ( ! $fresh ) {
-			throw PapError::invalidSession( 'This Session JWT was already used.' );
-		}
+		( new ReplayGuard( $this->db ) )->remember( $client_id, $p['jti'], $now, $now + $window + 2 * $skew );
 
 		// 5. Rate limit for each Personal Agent.
 		$rate = (int) ( $this->options['rate'] ?? 300 );
@@ -210,7 +203,8 @@ final class SessionVerifier {
 			);
 			$rows = $this->db->all( "SELECT sub, agent_id, ended FROM {$table} WHERE skey = ?", array( $skey ) );
 			if ( ! $rows ) {
-				throw PapError::invalidSession( 'The Session could not be started.' );
+				// Neither our insert nor a concurrent one is there, so the database refused the write.
+				throw PapError::serverError( 'The site could not start the Session because a DooRMaN.ai database table needed repair. It has been repaired, so try again.' );
 			}
 		}
 		$row = $rows[0];

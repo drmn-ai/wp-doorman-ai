@@ -33,8 +33,11 @@ final class WpDb implements Db {
 
 	public function all( string $sql, array $params = array() ): array {
 		global $wpdb;
+		// A failed read must not print an error into a JSON response.
+		$suppress = $wpdb->suppress_errors( true );
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
 		$rows = $wpdb->get_results( $this->prepare( $sql, $params ), ARRAY_A );
+		$wpdb->suppress_errors( $suppress );
 		return is_array( $rows ) ? $rows : array();
 	}
 

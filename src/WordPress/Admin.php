@@ -235,10 +235,37 @@ final class Admin {
 		if ( $p->setting( 'voice_enabled' ) && $key && ! $p->voiceReady() ) {
 			$rows[] = array( false, __( 'Voice', 'doorman-ai' ), __( 'Voice works with xAI only for now. Set the API address to https://api.x.ai/v1 or turn voice off.', 'doorman-ai' ) );
 		}
+		$rows[] = $this->tablesRow();
+
 		$used   = $p->limits()->used( 'replies_' . gmdate( 'Ymd' ) );
 		/* translators: 1: replies used, 2: daily limit */
 		$rows[] = array( true, __( 'Today', 'doorman-ai' ), sprintf( __( '%1$d of %2$d replies used.', 'doorman-ai' ), $used, (int) $p->setting( 'daily_replies' ) ) );
 		return $rows;
+	}
+
+	/** @return array{0:bool,1:string,2:string} */
+	private function tablesRow(): array {
+		$problems = Tables::problems();
+		if ( $problems ) {
+			$this->plugin->repairTables(); // Repairs now, while the owner is looking.
+			$problems = Tables::problems();
+		}
+		$label = __( 'Database', 'doorman-ai' );
+		if ( $problems ) {
+			$names = array();
+			foreach ( $problems as $table => $missing ) {
+				$names[] = null === $missing ? $table : $table . ' (' . implode( ', ', $missing ) . ')';
+			}
+			/* translators: %s: table names */
+			return array( false, $label, esc_html( sprintf( __( 'These tables are missing or out of date and could not be repaired: %s. Check that the database user can create and alter tables; details are in the PHP error log.', 'doorman-ai' ), implode( '; ', $names ) ) ) );
+		}
+		$note   = __( 'All tables are in place.', 'doorman-ai' );
+		$report = get_option( Tables::REPORT_OPTION );
+		if ( is_array( $report ) && isset( $report['time'], $report['notes'] ) && time() - (int) $report['time'] < 30 * DAY_IN_SECONDS ) {
+			/* translators: 1: time difference, 2: what was repaired */
+			$note .= ' ' . sprintf( __( 'Repaired %1$s ago: %2$s', 'doorman-ai' ), human_time_diff( (int) $report['time'] ), implode( ' ', (array) $report['notes'] ) );
+		}
+		return array( true, $label, esc_html( $note ) );
 	}
 
 	private function conversations(): void {

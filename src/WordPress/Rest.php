@@ -115,6 +115,9 @@ final class Rest {
 			$result   = $handler( $session );
 			$response = new \WP_REST_Response( $result['body'], $result['status'] );
 		} catch ( PapError $e ) {
+			if ( $e->status() >= 500 ) {
+				$this->plugin->databaseFailed();
+			}
 			$response = new \WP_REST_Response( $e->body(), $e->status() );
 			foreach ( $e->headers() as $name => $value ) {
 				$response->header( $name, $value );

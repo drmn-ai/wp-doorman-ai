@@ -17,12 +17,16 @@ use DoormanAi\Core\SessionVerifier;
 
 require_once __DIR__ . '/Adapters.php';
 require_once __DIR__ . '/Migration.php';
+require_once __DIR__ . '/Tables.php';
 
 final class Plugin {
 
 	public const OPTION     = 'doorman_ai_settings';
 	public const NAMESPACE  = 'doorman-ai/v1';
-	private const DB_VERSION = '1';
+	public const DB_VERSION_OPTION = 'doorman_ai_db_version';
+	// 2: repairs tables that a concurrent move from Open Concierge dropped or left in an old layout (0.2.1).
+	private const DB_VERSION = '2';
+	private const REPAIR_WAIT = 'doorman_ai_repair_wait';
 
 	private static ?Plugin $instance = null;
 
@@ -255,18 +259,48 @@ final class Plugin {
 	}
 
 	public function maybeInstall(): void {
-		if ( self::DB_VERSION !== get_option( 'doorman_ai_db_version' ) ) {
+		if ( self::DB_VERSION !== get_option( self::DB_VERSION_OPTION ) && ! get_transient( self::REPAIR_WAIT ) ) {
 			$this->install();
 		}
 	}
 
+	/** Repairs the tables now, such as when the site owner opens the settings page. */
+	public function repairTables(): void {
+		$this->install();
+	}
+
+	/** Creates or repairs the tables. The version is recorded only once every table is in place. */
 	private function install(): void {
-		global $wpdb;
-		foreach ( Schema::statements( $this->db()->prefix(), $wpdb->get_charset_collate() ) as $statement ) {
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
-			$wpdb->query( $statement );
+		$healthy = false;
+		$ran     = Tables::locked(
+			static function () use ( &$healthy ): void {
+				Migration::moveTables(); // Adopts an Open Concierge table left next to a missing one.
+				$healthy = Tables::repair();
+			}
+		);
+		if ( ! $ran ) {
+			return; // Another page load is changing the tables; a later load checks again.
 		}
-		update_option( 'doorman_ai_db_version', self::DB_VERSION, false );
+		if ( $healthy ) {
+			update_option( self::DB_VERSION_OPTION, self::DB_VERSION, false );
+			delete_transient( self::REPAIR_WAIT );
+			return;
+		}
+		// Retry later, not on every page load, when the database refuses (for example missing privileges).
+		set_transient( self::REPAIR_WAIT, 1, 10 * MINUTE_IN_SECONDS );
+	}
+
+	/**
+	 * Called when the database refused a write that should have worked. Logs the database's own
+	 * error and repairs the tables now, so the next request works.
+	 */
+	public function databaseFailed(): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		error_log( 'DooRMaN.ai: database write failed: ' . ( '' !== $wpdb->last_error ? $wpdb->last_error : 'no error message' ) );
+		if ( ! get_transient( self::REPAIR_WAIT ) && Tables::problems() ) {
+			$this->install();
+		}
 	}
 
 	/** Closes conversations idle for a day and deletes closed ones after 90 days. */

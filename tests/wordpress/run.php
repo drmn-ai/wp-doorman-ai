@@ -1,0 +1,181 @@
+<?php
+/**
+ * Integration tests for the move from Open Concierge and the table repair, against a real
+ * WordPress and MySQL or MariaDB: php tests/wordpress/run.php /path/to/wordpress
+ *
+ * Use a throwaway WordPress with DooRMaN.ai active and Open Concierge inactive. The tests drop and
+ * recreate DooRMaN.ai's and Open Concierge's tables there.
+ */
+
+declare(strict_types=1);
+
+use DoormanAi\Core\Schema;
+use DoormanAi\WordPress\Tables;
+
+$wp_dir = $argv[1] ?? '';
+if ( ! is_file( $wp_dir . '/wp-load.php' ) ) {
+	fwrite( STDERR, "Usage: php tests/wordpress/run.php /path/to/wordpress\n" );
+	exit( 2 );
+}
+require $wp_dir . '/wp-load.php';
+if ( ! class_exists( Tables::class ) || defined( 'OPEN_CONCIERGE_VERSION' ) ) {
+	fwrite( STDERR, "Activate DooRMaN.ai and deactivate Open Concierge in that WordPress first.\n" );
+	exit( 2 );
+}
+
+$failures = 0;
+$count    = 0;
+function check( bool $ok, string $name ): void {
+	global $failures, $count;
+	++$count;
+	echo ( $ok ? 'ok   ' : 'FAIL ' ) . $name . "\n";
+	if ( ! $ok ) {
+		++$failures;
+	}
+}
+
+/** Runs $n page loads at the same moment, each in its own PHP process. */
+function page_loads( int $n ): void {
+	global $wp_dir;
+	$procs = array();
+	for ( $i = 0; $i < $n; $i++ ) {
+		$procs[] = proc_open( array( PHP_BINARY, __DIR__ . "/load.php", $wp_dir ), array( 1 => array( 'pipe', 'w' ), 2 => array( 'pipe', 'w' ) ), $pipes );
+	}
+	foreach ( $procs as $proc ) {
+		proc_close( $proc );
+	}
+}
+
+function q( string $sql ) {
+	global $wpdb;
+	return $wpdb->get_var( $sql ); // phpcs:ignore
+}
+
+function option( string $name ): ?string {
+	global $wpdb;
+	$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+	return null === $value ? null : (string) $value;
+}
+
+function set_option( string $name, ?string $value ): void {
+	global $wpdb;
+	$wpdb->delete( $wpdb->options, array( 'option_name' => $name ) );
+	if ( null !== $value ) {
+		$wpdb->insert( $wpdb->options, array( 'option_name' => $name, 'option_value' => $value, 'autoload' => 'off' ) );
+	}
+	wp_cache_flush();
+}
+
+function drop_all(): void {
+	global $wpdb;
+	foreach ( (array) $wpdb->get_col( "SHOW TABLES LIKE '{$wpdb->prefix}doormanai\\_%'" ) as $t ) {
+		$wpdb->query( "DROP TABLE `{$t}`" );
+	}
+	foreach ( (array) $wpdb->get_col( "SHOW TABLES LIKE '{$wpdb->prefix}openconcierge\\_%'" ) as $t ) {
+		$wpdb->query( "DROP TABLE `{$t}`" );
+	}
+}
+
+function create( string $prefix ): void {
+	global $wpdb;
+	foreach ( Schema::statements( $prefix, $wpdb->get_charset_collate() ) as $sql ) {
+		$wpdb->query( $sql );
+	}
+}
+
+/** What an Open Concierge 0.1 site holds, as on lenassecrets.com before the switch: rows in every table. */
+function seed_legacy( string $prefix ): array {
+	global $wpdb;
+	$now = time();
+	for ( $i = 1; $i <= 3; $i++ ) {
+		$wpdb->insert( $prefix . 'sessions', array( 'skey' => hash( 'sha256', "s{$i}" ), 'client_id' => 'https://agent.example/agent.json', 'sub' => "u{$i}", 'agent_id' => '', 'ended' => 0, 'created_at' => $now ) );
+		$wpdb->insert( $prefix . 'jtis', array( 'jkey' => hash( 'sha256', "j{$i}" ), 'expires' => $now + 600 ) );
+		$wpdb->insert( $prefix . 'conversations', array( 'id' => "cnv_{$i}", 'owner_key' => hash( 'sha256', "o{$i}" ), 'client_id' => 'https://agent.example/agent.json', 'client_name' => 'Agent', 'version' => '1.0', 'context' => '{}', 'created_at' => $now, 'updated_at' => $now ) );
+		$wpdb->insert( $prefix . 'events', array( 'conversation_id' => "cnv_{$i}", 'event_id' => "evt_{$i}", 'type' => 'message', 'body' => '{}', 'created_at' => $now ) );
+		$wpdb->insert( $prefix . 'requests', array( 'rkey' => hash( 'sha256', "r{$i}" ), 'conversation_id' => "cnv_{$i}", 'path' => '/x', 'body_hash' => str_repeat( 'a', 64 ), 'kind' => 'message', 'status' => 202 ) );
+	}
+	return array_fill_keys( Schema::TABLES, 3 );
+}
+
+function healthy(): bool {
+	wp_cache_flush();
+	return array() === Tables::problems();
+}
+
+global $wpdb;
+$new    = $wpdb->prefix . 'doormanai_';
+$legacy = $wpdb->prefix . 'openconcierge_';
+
+// 1. Many page loads at once right after Open Concierge is deactivated. 0.2.0 dropped tables here.
+for ( $round = 1; $round <= 5; $round++ ) {
+	drop_all();
+	create( $legacy );
+	$rows = seed_legacy( $legacy );
+	create( $new ); // DooRMaN.ai's activation created empty tables while Open Concierge was still active.
+	set_option( 'doorman_ai_migrated', null );
+	set_option( 'doorman_ai_db_version', '1' );
+	page_loads( 16 );
+	page_loads( 1 ); // The next visit, once the move is done.
+	$kept = true;
+	foreach ( $rows as $table => $n ) {
+		$kept = $kept && (int) q( "SELECT COUNT(*) FROM `{$new}{$table}`" ) === $n;
+	}
+	check( healthy(), "round {$round}: 16 simultaneous page loads leave all five tables in place" );
+	check( $kept, "round {$round}: every Open Concierge row was moved" );
+	check( '0' === q( "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE '{$wpdb->prefix}openconcierge\\_%'" ), "round {$round}: no Open Concierge table is left behind" );
+	check( null !== option( 'doorman_ai_migrated' ), "round {$round}: the move is recorded as done" );
+}
+
+// 2. The lenassecrets.com state: moved, version 1 recorded, and the jtis table gone.
+drop_all();
+create( $new );
+seed_legacy( $new );
+$wpdb->query( "DROP TABLE `{$new}jtis`" );
+set_option( 'doorman_ai_migrated', '0.2.0' );
+set_option( 'doorman_ai_db_version', '1' );
+page_loads( 1 );
+check( healthy(), 'a site upgraded from 0.2.0 with its jtis table missing gets it back on the next page load' );
+check( '2' === option( 'doorman_ai_db_version' ), 'the table version is recorded as 2 once every table is in place' );
+check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ), 'its conversations are kept' );
+
+// 3. A table in an old layout: jtis is rebuilt, a table with conversation data is set aside, not dropped.
+drop_all();
+create( $new );
+seed_legacy( $new );
+$wpdb->query( "DROP TABLE `{$new}jtis`" );
+$wpdb->query( "CREATE TABLE `{$new}jtis` (jti VARCHAR(255) NOT NULL, PRIMARY KEY (jti))" );
+$wpdb->query( "ALTER TABLE `{$new}events` DROP INDEX event_id, DROP COLUMN event_id" );
+set_option( 'doorman_ai_db_version', '1' );
+page_loads( 4 );
+page_loads( 1 );
+$aside = (array) $wpdb->get_col( "SHOW TABLES LIKE '{$new}events\\_old\\_%'" );
+check( healthy(), 'tables in an old layout are rebuilt' );
+check( 1 === count( $aside ) && 3 === (int) q( "SELECT COUNT(*) FROM `{$aside[0]}`" ), 'the old events table is kept, with its rows, under a new name' );
+check( is_array( get_option( Tables::REPORT_OPTION ) ), 'the repair is reported for the settings page' );
+foreach ( $aside as $t ) {
+	$wpdb->query( "DROP TABLE `{$t}`" );
+}
+
+// 4. An Open Concierge table left behind next to a missing one is adopted, not recreated empty.
+drop_all();
+create( $new );
+$wpdb->query( "DROP TABLE `{$new}conversations`" );
+create( $legacy );
+seed_legacy( $legacy );
+foreach ( array( 'sessions', 'jtis', 'events', 'requests' ) as $t ) {
+	$wpdb->query( "DROP TABLE `{$legacy}{$t}`" );
+}
+set_option( 'doorman_ai_migrated', '0.2.0' );
+set_option( 'doorman_ai_db_version', '1' );
+page_loads( 1 );
+check( healthy() && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ), 'a leftover Open Concierge conversations table is moved into place' );
+
+// Leave a clean install behind.
+drop_all();
+set_option( 'doorman_ai_db_version', null );
+set_option( Tables::REPORT_OPTION, null );
+page_loads( 1 );
+check( healthy(), 'a fresh install creates every table' );
+
+echo "{$count} checks, {$failures} failed\n";
+exit( $failures ? 1 : 0 );
