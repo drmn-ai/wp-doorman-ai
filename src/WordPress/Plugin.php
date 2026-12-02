@@ -25,7 +25,7 @@ final class Plugin {
 	public const NAMESPACE  = 'doorman-ai/v1';
 	public const DB_VERSION_OPTION = 'doorman_ai_db_version';
 	// 2: repairs tables that a concurrent move from Open Concierge dropped or left in an old layout (0.2.1).
-	private const DB_VERSION = '2';
+	private const DB_VERSION = '3';
 	private const REPAIR_WAIT = 'doorman_ai_repair_wait';
 
 	private static ?Plugin $instance = null;
@@ -264,6 +264,13 @@ final class Plugin {
 		}
 	}
 
+	private bool $repairRan = false;
+
+	/** Whether the last repair in this request got the tables lock and ran. */
+	public function lastRepairRan(): bool {
+		return $this->repairRan;
+	}
+
 	/** Repairs the tables now, such as when the site owner opens the settings page. */
 	public function repairTables(): void {
 		$this->install();
@@ -278,6 +285,7 @@ final class Plugin {
 				$healthy = Tables::repair();
 			}
 		);
+		$this->repairRan = $ran;
 		if ( ! $ran ) {
 			return; // Another page load is changing the tables; a later load checks again.
 		}

@@ -257,7 +257,15 @@ final class Admin {
 				$names[] = null === $missing ? $table : $table . ' (' . implode( ', ', $missing ) . ')';
 			}
 			/* translators: %s: table names */
-			return array( false, $label, esc_html( sprintf( __( 'These tables are missing or out of date and could not be repaired: %s. Check that the database user can create and alter tables; details are in the PHP error log.', 'doorman-ai' ), implode( '; ', $names ) ) ) );
+			$note  = sprintf( __( 'These tables are missing or out of date and could not be repaired: %s.', 'doorman-ai' ), implode( '; ', $names ) );
+			$error = get_option( Tables::ERROR_OPTION );
+			if ( is_array( $error ) && '' !== (string) ( $error['error'] ?? '' ) ) {
+				/* translators: %s: the database's own error message */
+				$note .= ' ' . sprintf( __( 'The database said: %s', 'doorman-ai' ), strtok( (string) $error['error'], '|' ) );
+			} elseif ( ! $this->plugin->lastRepairRan() ) {
+				$note .= ' ' . __( 'The repair did not start because another page load was changing the tables. Reload this page in two minutes.', 'doorman-ai' );
+			}
+			return array( false, $label, esc_html( $note ) );
 		}
 		$note   = __( 'All tables are in place.', 'doorman-ai' );
 		$report = get_option( Tables::REPORT_OPTION );

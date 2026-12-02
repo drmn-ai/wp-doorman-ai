@@ -135,7 +135,7 @@ set_option( 'doorman_ai_migrated', '0.2.0' );
 set_option( 'doorman_ai_db_version', '1' );
 page_loads( 1 );
 check( healthy(), 'a site upgraded from 0.2.0 with its jtis table missing gets it back on the next page load' );
-check( '2' === option( 'doorman_ai_db_version' ), 'the table version is recorded as 2 once every table is in place' );
+check( '3' === option( 'doorman_ai_db_version' ), 'the table version is recorded as 3 once every table is in place' );
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ), 'its conversations are kept' );
 
 // 3. A table in an old layout: jtis is rebuilt, a table with conversation data is set aside, not dropped.
@@ -169,6 +169,18 @@ set_option( 'doorman_ai_migrated', '0.2.0' );
 set_option( 'doorman_ai_db_version', '1' );
 page_loads( 1 );
 check( healthy() && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ), 'a leftover Open Concierge conversations table is moved into place' );
+
+// 5. The lenassecrets.com state after 0.2.1: all five tables gone, version 2 recorded, and a lock
+// row left by a page load that died mid-repair. The repair must not wait on GET_LOCK or on that row.
+drop_all();
+set_option( 'doorman_ai_migrated', '0.2.0' );
+set_option( 'doorman_ai_db_version', '2' );
+$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES ('doorman_ai_tables_lock', %s, 'no')", (string) ( time() - 600 ) ) );
+page_loads( 8 );
+page_loads( 1 );
+check( healthy(), 'a site with all five tables missing gets them back, even with a stale lock row' );
+check( null === option( 'doorman_ai_tables_lock' ), 'the lock row is cleared once the repair is done' );
+check( null === option( Tables::ERROR_OPTION ), 'no database error is recorded when the repair works' );
 
 // Leave a clean install behind.
 drop_all();

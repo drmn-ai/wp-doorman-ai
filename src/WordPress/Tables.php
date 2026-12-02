@@ -60,9 +60,12 @@ final class Tables {
 			$wpdb->query( "ALTER TABLE `{$name}` RENAME TO `{$aside}`" );
 			$notes[] = sprintf( 'Set %1$s aside as %2$s, because it was missing %3$s, and started a new one.', $name, $aside, implode( ', ', $missing ) );
 		}
+		$errors = array();
 		foreach ( Schema::statements( $prefix, $wpdb->get_charset_collate() ) as $statement ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
-			$wpdb->query( $statement );
+			if ( false === $wpdb->query( $statement ) && '' !== $wpdb->last_error ) {
+				$errors[] = $wpdb->last_error;
+			}
 		}
 		$left = self::problems();
 		foreach ( array_keys( array_filter( $before, 'is_null' ) ) as $table ) {
@@ -76,28 +79,44 @@ final class Tables {
 			error_log( 'DooRMaN.ai: ' . implode( ' ', $notes ) );
 		}
 		if ( $left ) {
+			$error = $errors ? implode( ' | ', array_unique( $errors ) ) : (string) $wpdb->last_error;
+			update_option( self::ERROR_OPTION, array( 'time' => time(), 'error' => $error ), false );
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'DooRMaN.ai: could not repair tables ' . implode( ', ', array_keys( $left ) ) . ': ' . $wpdb->last_error );
+			error_log( 'DooRMaN.ai: could not repair tables ' . implode( ', ', array_keys( $left ) ) . ': ' . $error );
+			return false;
 		}
-		return ! $left;
+		delete_option( self::ERROR_OPTION );
+		return true;
 	}
 
+	/** The options row that serves as the tables lock, and why the last repair failed. */
+	private const LOCK_OPTION  = 'doorman_ai_tables_lock';
+	public const ERROR_OPTION  = 'doorman_ai_table_error';
+	private const LOCK_TIMEOUT = 120;
+
 	/**
-	 * Runs $job while holding the database lock that table moves and repairs share, so only one
-	 * page load changes the tables at a time. Returns false, without running $job, when another holds it.
+	 * Runs $job while holding the lock that table moves and repairs share, so only one page load
+	 * changes the tables at a time. Returns false, without running $job, when another holds it.
+	 *
+	 * The lock is a row in the options table, taken with INSERT IGNORE, which succeeds for exactly
+	 * one caller. 0.2.1 used MySQL's GET_LOCK, which some shared hosts don't allow, and then no
+	 * repair ever ran. A lock left by a load that died expires after two minutes.
 	 */
 	public static function locked( callable $job ): bool {
 		global $wpdb;
-		$lock = $wpdb->prefix . 'doormanai_tables';
+		$now = time();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) {
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value < %d", self::LOCK_OPTION, $now - self::LOCK_TIMEOUT ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$taken = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", self::LOCK_OPTION, (string) $now ) );
+		if ( 1 !== $taken ) {
 			return false;
 		}
 		try {
 			$job();
 		} finally {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s", self::LOCK_OPTION ) );
 		}
 		return true;
 	}
