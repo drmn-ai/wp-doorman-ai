@@ -15,8 +15,9 @@ node kit/company/validate/index.ts check https://your-site.example
 ```
 
 Use a staging site if you can. The validator starts real conversations with the text
-"Validator test message. Please ignore." and closes them at the end. Each one uses a reply
-from your daily allowance.
+"Validator test message. Please ignore." and closes them at the end. Since 0.3.1 the site answers
+those test messages with a fixed line and doesn't call the AI, so a run costs no AI credit and
+doesn't count toward the daily reply allowance.
 
 ## What a local run looks like
 

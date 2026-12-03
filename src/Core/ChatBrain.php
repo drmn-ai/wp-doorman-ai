@@ -10,7 +10,8 @@ namespace DoormanAi\Core;
 final class ChatBrain implements Brain {
 
 	/**
-	 * @param array<string,mixed> $settings `base_url`, `api_key`, `model`, `site_name`, `instructions`, `assistant_name`.
+	 * @param array<string,mixed> $settings `base_url`, `api_key`, `model`, `site_name`, `instructions`, `assistant_name`,
+	 *                                    `max_reply_tokens` (0 for no cap).
 	 */
 	public function __construct( private Http $http, private Knowledge $knowledge, private array $settings ) {}
 
@@ -25,7 +26,7 @@ final class ChatBrain implements Brain {
 				break;
 			}
 		}
-		$payload = array(
+		$payload  = array(
 			'model'    => (string) $this->settings['model'],
 			'messages' => array_merge(
 				array(
@@ -37,16 +38,44 @@ final class ChatBrain implements Brain {
 				$messages
 			),
 		);
-		$response = $this->http->postJson(
-			rtrim( (string) $this->settings['base_url'], '/' ) . '/chat/completions',
-			array( 'Authorization' => 'Bearer ' . $this->settings['api_key'] ),
-			$payload
-		);
+		$limits   = $this->limits();
+		$url      = rtrim( (string) $this->settings['base_url'], '/' ) . '/chat/completions';
+		$headers  = array( 'Authorization' => 'Bearer ' . $this->settings['api_key'] );
+		$response = $this->http->postJson( $url, $headers, $payload + $limits );
+		if ( $limits && null !== $response && 400 === $response['status'] ) {
+			// A provider or model that doesn't take these fields refuses the request; ask once more without them.
+			$response = $this->http->postJson( $url, $headers, $payload );
+		}
 		if ( null === $response || 200 !== $response['status'] ) {
 			throw new \RuntimeException( 'The AI provider returned ' . ( $response['status'] ?? 'no response' ) . '.' );
 		}
-		$text = json_decode( $response['body'], true )['choices'][0]['message']['content'] ?? '';
-		return is_string( $text ) ? $text : '';
+		$choice = json_decode( $response['body'], true )['choices'][0] ?? array();
+		$text   = $choice['message']['content'] ?? '';
+		$text   = is_string( $text ) ? trim( $text ) : '';
+		if ( '' !== $text && 'length' === ( $choice['finish_reason'] ?? '' ) ) {
+			$text .= ' …'; // Cut off at the length cap; show that it was.
+		}
+		return $text;
+	}
+
+	/**
+	 * Fields that keep each reply's cost bounded: a cap on its length and, on xAI, low reasoning effort.
+	 * Reasoning tokens are billed like reply tokens, and Grok 4.7 reasons at high effort by default.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public function limits(): array {
+		$fields = array();
+		$cap    = (int) ( $this->settings['max_reply_tokens'] ?? 0 );
+		$host   = strtolower( (string) parse_url( (string) $this->settings['base_url'], PHP_URL_HOST ) );
+		if ( $cap > 0 ) {
+			// OpenAI's newer models take only max_completion_tokens; most other providers take max_tokens.
+			$fields[ 'api.openai.com' === $host ? 'max_completion_tokens' : 'max_tokens' ] = $cap;
+		}
+		if ( 'api.x.ai' === $host && str_starts_with( strtolower( (string) $this->settings['model'] ), 'grok-' ) ) {
+			$fields['reasoning_effort'] = 'low';
+		}
+		return $fields;
 	}
 
 	/**

@@ -94,6 +94,7 @@ final class Plugin {
 			'daily_replies'  => 500,
 			'daily_voice'    => 40,
 			'voice_minutes'  => 5,
+			'max_reply_tokens' => 1500,
 			'blocked_agents' => '',
 		);
 	}
@@ -176,6 +177,7 @@ final class Plugin {
 				'site_name'      => $this->siteName(),
 				'instructions'   => (string) $this->setting( 'instructions' ),
 				'assistant_name' => (string) $this->setting( 'assistant_name' ),
+				'max_reply_tokens' => (int) $this->setting( 'max_reply_tokens' ),
 			)
 		);
 	}

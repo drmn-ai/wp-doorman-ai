@@ -349,11 +349,28 @@ final class Conversations {
 		return true;
 	}
 
+	/** The fixed answer to a protocol validator's test message. */
+	public const TEST_REPLY = 'Test message received. This is an automatic reply.';
+
+	/**
+	 * Whether a message is one of the protocol validator's test messages: "Validator test message. Please ignore.",
+	 * or a message with no text whose structured data is marked validator_test.
+	 *
+	 * @param mixed $data The message's structured data, if any.
+	 */
+	public static function isTestMessage( string $text, $data = null ): bool {
+		if ( '' === trim( $text ) ) {
+			return is_array( $data ) && array_key_exists( 'validator_test', $data );
+		}
+		return 1 === preg_match( '/^\s*Validator test message\b[^\n]{0,40}\bPlease ignore\.?\s*$/i', $text );
+	}
+
 	/** Asks the brain for a reply to the conversation so far, and records it. */
 	private function reply( array $conversation ): void {
 		$id       = (string) $conversation['id'];
 		$history  = array();
 		$latest   = null;
+		$test     = false;
 		$human    = false;
 		$sources  = '' !== $conversation['parent_id'] ? array( (string) $conversation['parent_id'], $id ) : array( $id );
 		foreach ( $sources as $source ) {
@@ -375,6 +392,9 @@ final class Conversations {
 					if ( '' === $text ) {
 						continue; // A context-only message.
 					}
+					if ( $source === $id ) {
+						$test = self::isTestMessage( is_string( $message['text'] ?? null ) ? $message['text'] : '', $message['data'] ?? null );
+					}
 					$who       = 'human' === ( $message['author']['type'] ?? '' ) ? "[The user's own words]" : "[The user's personal agent]";
 					$history[] = array(
 						'role'    => 'user',
@@ -389,6 +409,14 @@ final class Conversations {
 			}
 		}
 		if ( ! $history || 'user' !== end( $history )['role'] ) {
+			return;
+		}
+		if ( $test ) {
+			// The protocol validator's test messages get a fixed answer: no AI call, no spend, no daily budget.
+			$current = $this->load( $id );
+			if ( null !== $current && ! (int) $current['closed'] ) {
+				$this->addCompanyMessage( $id, self::TEST_REPLY, is_string( $latest ) ? $latest : null );
+			}
 			return;
 		}
 		$history = array_slice( $history, - (int) ( $this->options['history'] ?? 30 ) );
