@@ -38,6 +38,66 @@ final class AgentDirectory {
 	}
 
 	/**
+	 * The Personal Agent's name, logo, and the redirect URIs Direct Sign-In may use (spec 4.1).
+	 *
+	 * @return array{name:string,logo_uri:string,redirect_uris:array<int,string>}
+	 * @throws PapError `invalid_session` when the agent can't be verified.
+	 */
+	public function client( string $client_id ): array {
+		$agent = $this->load( $client_id, false );
+		if ( ! isset( $agent['redirect_uris'] ) ) {
+			$agent = $this->load( $client_id, true ); // Cached by an older version, before redirect URIs were kept.
+		}
+		return array(
+			'name'          => $agent['name'],
+			'logo_uri'      => (string) ( $agent['logo_uri'] ?? '' ),
+			'redirect_uris' => (array) ( $agent['redirect_uris'] ?? array() ),
+		);
+	}
+
+	/**
+	 * Whether a redirect URI may be listed in the client metadata of `$client_id`: an HTTPS URL on its
+	 * domain, or a loopback URI for an app on the User's computer (RFC 8252 section 7.3).
+	 */
+	public static function allowedRedirect( string $uri, string $client_id ): bool {
+		if ( null !== self::loopback( $uri ) ) {
+			return true;
+		}
+		$host = self::httpsHost( $uri );
+		return null !== $host && $host === self::httpsHost( $client_id );
+	}
+
+	/**
+	 * Whether `$uri` matches a registered redirect URI exactly, or, for a loopback URI, in everything but its port.
+	 *
+	 * @param array<int,string> $registered
+	 */
+	public static function redirectMatches( string $uri, array $registered ): bool {
+		foreach ( $registered as $entry ) {
+			if ( $uri === $entry ) {
+				return true;
+			}
+			$a = self::loopback( $uri );
+			$b = self::loopback( $entry );
+			if ( null !== $a && $a === $b ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** A loopback redirect URI with its port removed, or null when `$uri` isn't one. */
+	private static function loopback( string $uri ): ?string {
+		if ( strlen( $uri ) > 2048 || preg_match( '/[\s\x00-\x1f#]/', $uri ) ) {
+			return null;
+		}
+		if ( ! preg_match( '#^http://(127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?(/[^?]*)?(\?.*)?$#', $uri, $m ) ) {
+			return null;
+		}
+		return 'http://' . $m[1] . ( $m[3] ?? '' ) . ( $m[4] ?? '' );
+	}
+
+	/**
 	 * @return array{name:string,keys:array<int,array<string,mixed>>,fetched:int}
 	 */
 	private function load( string $client_id, bool $fresh ): array {
@@ -87,11 +147,20 @@ final class AgentDirectory {
 				$keys[] = $jwk;
 			}
 		}
-		$name = is_string( $doc['client_name'] ?? null ) ? $doc['client_name'] : $host;
+		$name     = is_string( $doc['client_name'] ?? null ) ? $doc['client_name'] : $host;
+		$logo     = is_string( $doc['logo_uri'] ?? null ) && null !== self::httpsHost( $doc['logo_uri'] ) ? $doc['logo_uri'] : '';
+		$redirect = array();
+		foreach ( array_slice( (array) ( $doc['redirect_uris'] ?? array() ), 0, 20 ) as $uri ) {
+			if ( is_string( $uri ) && self::allowedRedirect( $uri, $client_id ) ) {
+				$redirect[] = $uri;
+			}
+		}
 		return array(
-			'name'    => mb_substr( $name, 0, 120 ),
-			'keys'    => $keys,
-			'fetched' => time(),
+			'name'          => mb_substr( $name, 0, 120 ),
+			'logo_uri'      => $logo,
+			'redirect_uris' => $redirect,
+			'keys'          => $keys,
+			'fetched'       => time(),
 		);
 	}
 

@@ -22,8 +22,9 @@ final class Conversations {
 	/**
 	 * @param callable(callable():void):void $defer   Runs a job after the response is sent, or right away.
 	 * @param array<string,mixed>            $options `max_wait` seconds, `no_person` text, `assistant_name`, `history` messages.
+	 * @param Accounts|null                  $accounts The site's accounts, when Personal Agents can sign in.
 	 */
-	public function __construct( private Db $db, private Brain $brain, callable $defer, private array $options = array() ) {
+	public function __construct( private Db $db, private Brain $brain, callable $defer, private array $options = array(), private ?Accounts $accounts = null ) {
 		$this->defer = $defer;
 	}
 
@@ -43,7 +44,7 @@ final class Conversations {
 
 		$previous = $this->findRequest( $session, $request_id );
 		if ( $previous ) {
-			return $this->retried( $previous, '/', $hash, $query, $wait );
+			return $this->retried( $session, $previous, '/', $hash, $query, $wait );
 		}
 
 		$parent = null;
@@ -75,7 +76,7 @@ final class Conversations {
 			// Another request with this ID got there first.
 			$previous = $this->findRequest( $session, $request_id );
 			if ( $previous ) {
-				return $this->retried( $previous, '/', $hash, $query, $wait );
+				return $this->retried( $session, $previous, '/', $hash, $query, $wait );
 			}
 			throw new PapError( 'server_error', 500 );
 		}
@@ -83,6 +84,7 @@ final class Conversations {
 			'INSERT INTO ' . $this->t( 'conversations' ) . ' (id, owner_key, client_id, client_name, version, parent_id, working, context, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 			array( $id, $session['owner_key'], $session['client_id'], $session['client_name'], $session['version'], $parent ? $parent['id'] : '', 'message' === $message['kind'] ? 1 : 0, '{}', $now, $now )
 		);
+		$this->checkAccount( $session, $id ); // A conversation started signed in uses that account (8.2).
 		$this->recordUserMessage( $id, $request_id, $message );
 		if ( $parent ) {
 			$this->addEvent( $parent['id'], 'direct_opened', array( 'conversation_id' => $id ) );
@@ -101,7 +103,7 @@ final class Conversations {
 
 		$previous = $this->findRequest( $session, $request_id );
 		if ( $previous ) {
-			return $this->retried( $previous, $path, $hash, $query, $wait );
+			return $this->retried( $session, $previous, $path, $hash, $query, $wait );
 		}
 		$message = self::parseMessage( $body, $object );
 		if ( (int) $conversation['closed'] ) {
@@ -112,7 +114,7 @@ final class Conversations {
 		if ( ! $this->storeRequest( $session, $request_id, $id, $path, $hash, $message['kind'], 202 ) ) {
 			$previous = $this->findRequest( $session, $request_id );
 			if ( $previous ) {
-				return $this->retried( $previous, $path, $hash, $query, $wait );
+				return $this->retried( $session, $previous, $path, $hash, $query, $wait );
 			}
 			throw new PapError( 'server_error', 500 );
 		}
@@ -134,7 +136,7 @@ final class Conversations {
 
 		$previous = $this->findRequest( $session, $request_id );
 		if ( $previous ) {
-			return $this->retried( $previous, $path, $hash, $query, $wait );
+			return $this->retried( $session, $previous, $path, $hash, $query, $wait );
 		}
 		if ( 'close' !== $kind ) {
 			if ( (int) $conversation['closed'] ) {
@@ -146,7 +148,7 @@ final class Conversations {
 		if ( ! $stored ) {
 			$previous = $this->findRequest( $session, $request_id );
 			if ( $previous ) {
-				return $this->retried( $previous, $path, $hash, $query, $wait );
+				return $this->retried( $session, $previous, $path, $hash, $query, $wait );
 			}
 			throw new PapError( 'server_error', 500 );
 		}
@@ -248,11 +250,12 @@ final class Conversations {
 		);
 	}
 
-	private function retried( array $previous, string $path, string $hash, array $query, ?int $wait ): array {
+	private function retried( array $session, array $previous, string $path, string $hash, array $query, ?int $wait ): array {
 		if ( $previous['path'] !== $path || ! hash_equals( (string) $previous['body_hash'], $hash ) ) {
 			throw new PapError( 'request_id_conflict', 409 );
 		}
-		$id     = (string) $previous['conversation_id'];
+		$id = (string) $previous['conversation_id'];
+		$this->checkAccount( $session, $id );
 		$status = (int) $previous['status'];
 		if ( null === $wait ) {
 			return array(
@@ -389,22 +392,46 @@ final class Conversations {
 			return;
 		}
 		$history = array_slice( $history, - (int) ( $this->options['history'] ?? 30 ) );
+		$account = $this->account( $conversation );
+		$context = array(
+			'channel' => 'agent',
+			'agent'   => (string) $conversation['client_name'],
+			'human'   => $human,
+			'direct'  => '' !== $conversation['parent_id'],
+			'context' => json_decode( (string) $conversation['context'], true ) ?: array(),
+		);
+		$offered = $this->accounts ? $this->accounts->scopes() : array();
+		if ( $offered ) {
+			$context['scopes']  = array_map( static fn( $scope ) => $scope['description'], $offered );
+			$context['granted'] = $account ? $account['scopes'] : array();
+			if ( $account && $account['scopes'] ) {
+				try {
+					$context['account'] = $this->accounts->facts( $account['account'], $account['scopes'], (string) end( $history )['content'] );
+				} catch ( \Throwable $e ) {
+					$context['account'] = 'The account information could not be read just now.';
+				}
+			}
+		}
 
 		try {
-			$text = trim(
-				$this->brain->reply(
-					$history,
-					array(
-						'channel' => 'agent',
-						'agent'   => (string) $conversation['client_name'],
-						'human'   => $human,
-						'direct'  => '' !== $conversation['parent_id'],
-						'context' => json_decode( (string) $conversation['context'], true ) ?: array(),
-					)
-				)
-			);
+			$text = trim( $this->brain->reply( $history, $context ) );
 		} catch ( \Throwable $e ) {
 			$text = '';
+		}
+		// The brain asks for sign-in with a last line like [[sign-in: orders:read]] (8.11).
+		$needed = array();
+		if ( preg_match_all( '/\[\[\s*sign[- ]?in\s*:?\s*([^\]]*)\]\]/i', $text, $matches ) ) {
+			foreach ( $matches[1] as $list ) {
+				foreach ( preg_split( '/[\s,]+/', $list ) ?: array() as $scope ) {
+					if ( isset( $offered[ $scope ] ) && ! in_array( $scope, $context['granted'] ?? array(), true ) ) {
+						$needed[] = $scope;
+					}
+				}
+			}
+			$text = trim( (string) preg_replace( '/\s*\[\[\s*sign[- ]?in\s*:?\s*[^\]]*\]\]\s*/i', "\n", $text ) );
+		}
+		if ( '' === $text && $needed ) {
+			$text = (string) ( $this->options['sign_in'] ?? 'I need access to your account on this site to answer that. Please connect it, and I\'ll look it up.' );
 		}
 		if ( '' === $text ) {
 			$text = (string) ( $this->options['unavailable'] ?? 'Sorry, I can\'t answer right now. Please try again later.' );
@@ -415,6 +442,16 @@ final class Conversations {
 			return;
 		}
 		$this->addCompanyMessage( $id, $text, is_string( $latest ) ? $latest : null );
+		if ( $needed ) {
+			$this->addEvent(
+				$id,
+				'authorization',
+				array(
+					'error' => 'insufficient_scope',
+					'scope' => implode( ' ', array_values( array_unique( $needed ) ) ),
+				)
+			);
+		}
 	}
 
 	private function close( string $id ): void {
@@ -444,7 +481,7 @@ final class Conversations {
 			$this->close( (string) $row['id'] );
 		}
 		foreach ( $this->db->all( 'SELECT id FROM ' . $this->t( 'conversations' ) . ' WHERE closed = 1 AND updated_at < ? LIMIT 200', array( $now - $keep ) ) as $row ) {
-			foreach ( array( 'events', 'requests' ) as $table ) {
+			foreach ( array( 'events', 'requests', 'bindings' ) as $table ) {
 				$this->db->run( 'DELETE FROM ' . $this->t( $table ) . ' WHERE conversation_id = ?', array( (string) $row['id'] ) );
 			}
 			$this->db->run( 'DELETE FROM ' . $this->t( 'conversations' ) . ' WHERE id = ?', array( (string) $row['id'] ) );
@@ -544,7 +581,65 @@ final class Conversations {
 		if ( null === $conversation || ! hash_equals( (string) $conversation['owner_key'], (string) $session['owner_key'] ) ) {
 			throw PapError::notFound();
 		}
+		$this->checkAccount( $session, $id );
 		return $conversation;
+	}
+
+	/**
+	 * The account rules of 8.2: a signed-in request makes the conversation use its account; once it
+	 * does, a signed-out request gets a challenge, and a request for another account is refused as
+	 * if the conversation didn't exist.
+	 */
+	private function checkAccount( array $session, string $id ): void {
+		$account = $session['account'] ?? null;
+		$scopes  = implode( ' ', (array) ( $session['scopes'] ?? array() ) );
+		$table   = $this->t( 'bindings' );
+		$rows    = $this->db->all( "SELECT account, scopes FROM {$table} WHERE conversation_id = ?", array( $id ) );
+		if ( ! $rows ) {
+			if ( null === $account ) {
+				return;
+			}
+			if ( $this->db->run( "INSERT INTO {$table} (conversation_id, account, scopes, created_at) VALUES (?, ?, ?, ?)", array( $id, (int) $account, $scopes, time() ) ) ) {
+				return;
+			}
+			$rows = $this->db->all( "SELECT account, scopes FROM {$table} WHERE conversation_id = ?", array( $id ) );
+			if ( ! $rows ) {
+				throw PapError::serverError( 'The site could not record the account this conversation uses.' );
+			}
+		}
+		if ( null === $account ) {
+			$needed = '' !== (string) $rows[0]['scopes'] ? (string) $rows[0]['scopes'] : implode( ' ', array_keys( $this->accounts ? $this->accounts->scopes() : array() ) );
+			throw new PapError(
+				'insufficient_scope',
+				401,
+				'This conversation uses the User\'s account. Continue it with an access token for that account.',
+				array( 'scope' => $needed ),
+				array( 'WWW-Authenticate' => 'Bearer scope="' . $needed . '"' )
+			);
+		}
+		if ( (int) $rows[0]['account'] !== (int) $account ) {
+			throw PapError::notFound();
+		}
+		if ( (string) $rows[0]['scopes'] !== $scopes ) {
+			$this->db->run( "UPDATE {$table} SET scopes = ? WHERE conversation_id = ?", array( $scopes, $id ) );
+		}
+	}
+
+	/**
+	 * The account a conversation uses, and the scopes of the latest request that continued it.
+	 *
+	 * @return array{account:int,scopes:array<int,string>}|null
+	 */
+	private function account( array $conversation ): ?array {
+		$rows = $this->db->all( 'SELECT account, scopes FROM ' . $this->t( 'bindings' ) . ' WHERE conversation_id = ?', array( (string) $conversation['id'] ) );
+		if ( ! $rows ) {
+			return null;
+		}
+		$offered = $this->accounts ? array_keys( $this->accounts->scopes() ) : array();
+		return array(
+			'account' => (int) $rows[0]['account'],
+			'scopes'  => array_values( array_intersect( AuthServer::split( (string) $rows[0]['scopes'] ), $offered ) ),
+		);
 	}
 
 	private function refuseIfDirectOpen( array $conversation ): void {

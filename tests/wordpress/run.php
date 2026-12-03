@@ -94,7 +94,7 @@ function seed_legacy( string $prefix ): array {
 		$wpdb->insert( $prefix . 'events', array( 'conversation_id' => "cnv_{$i}", 'event_id' => "evt_{$i}", 'type' => 'message', 'body' => '{}', 'created_at' => $now ) );
 		$wpdb->insert( $prefix . 'requests', array( 'rkey' => hash( 'sha256', "r{$i}" ), 'conversation_id' => "cnv_{$i}", 'path' => '/x', 'body_hash' => str_repeat( 'a', 64 ), 'kind' => 'message', 'status' => 202 ) );
 	}
-	return array_fill_keys( Schema::TABLES, 3 );
+	return array_fill_keys( array( 'sessions', 'jtis', 'conversations', 'events', 'requests' ), 3 );
 }
 
 function healthy(): bool {
@@ -135,7 +135,7 @@ set_option( 'doorman_ai_migrated', '0.2.0' );
 set_option( 'doorman_ai_db_version', '1' );
 page_loads( 1 );
 check( healthy(), 'a site upgraded from 0.2.0 with its jtis table missing gets it back on the next page load' );
-check( '3' === option( 'doorman_ai_db_version' ), 'the table version is recorded as 3 once every table is in place' );
+check( '4' === option( 'doorman_ai_db_version' ), 'the table version is recorded as 4 once every table is in place' );
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ), 'its conversations are kept' );
 
 // 3. A table in an old layout: jtis is rebuilt, a table with conversation data is set aside, not dropped.
@@ -181,6 +181,21 @@ page_loads( 1 );
 check( healthy(), 'a site with all five tables missing gets them back, even with a stale lock row' );
 check( null === option( 'doorman_ai_tables_lock' ), 'the lock row is cleared once the repair is done' );
 check( null === option( Tables::ERROR_OPTION ), 'no database error is recorded when the repair works' );
+
+// 6. A 0.2.2 site: the five tables in place, version 3 recorded. 0.3.0 adds the sign-in tables.
+drop_all();
+create( $new );
+seed_legacy( $new );
+foreach ( array( 'grants', 'codes', 'tokens', 'bindings' ) as $t ) {
+	$wpdb->query( "DROP TABLE `{$new}{$t}`" );
+}
+set_option( 'doorman_ai_migrated', '0.2.0' );
+set_option( 'doorman_ai_db_version', '3' );
+page_loads( 4 );
+page_loads( 1 );
+check( healthy() && '4' === option( 'doorman_ai_db_version' ), 'a 0.2.2 site gets the sign-in tables on the next page load' );
+check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ) && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}events`" ), 'its conversations are kept' );
+check( array() === (array) $wpdb->get_col( "SHOW TABLES LIKE '{$new}%\\_old\\_%'" ), 'no table is set aside' );
 
 // Leave a clean install behind.
 drop_all();

@@ -74,3 +74,23 @@ interface Brain {
 	 */
 	public function reply( array $messages, array $context ): string;
 }
+
+/** The site's accounts, as Personal Agents that sign in see them (spec 4.7). */
+interface Accounts {
+	/**
+	 * The scopes the site offers Personal Agents now, keyed by name.
+	 *
+	 * @return array<string,array{description:string,changes:string,personal_data:bool}>
+	 */
+	public function scopes(): array;
+
+	/** Whether the account still exists and may be used by Personal Agents. */
+	public function active( int $account ): bool;
+
+	/**
+	 * What the Company Agent may tell about the account, within the scopes, for the latest message.
+	 *
+	 * @param array<int,string> $scopes
+	 */
+	public function facts( int $account, array $scopes, string $question ): string;
+}

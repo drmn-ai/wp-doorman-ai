@@ -30,3 +30,32 @@ add_filter( 'http_allowed_safe_ports', fn( $ports ) => array_merge( $ports, arra
 ```
 
 Then pass `--allow-private-addresses` to the validator. Never ship those filters.
+
+## Sign-in and orders, end to end
+
+The validator checks the sign-in metadata, client assertions, and token errors, but doesn't sign
+in. `tests/e2e/signin.ts` does, on a throwaway WordPress with WooCommerce active:
+
+```sh
+cp tests/e2e/fake-brain.php /path/to/wordpress/wp-content/mu-plugins/
+FIXTURES=$(php tests/e2e/setup.php /path/to/wordpress)   # two customers and their orders
+cd /folder/with/the/validator/.poppy
+node /path/to/doorman-ai/tests/e2e/signin.ts /path/to/personal-agent-protocol/kit/company/validate https://your-test-site.example "$FIXTURES"
+```
+
+The test agent's agent.json must list a redirect URI on its own domain (keygen adds one). The fake
+brain replaces the AI with a script, so the test needs no API key. Never install it on a real site.
+
+## Order lookup cases
+
+`tests/woocommerce/orders.php` checks what a signed-in agent is told about orders: partial and full
+refunds, a history of 60 orders (the 50 most recent listed, an older one found when the question
+names its number), tracking from WooCommerce Shipment Tracking, Advanced Shipment Tracking,
+AfterShip, YITH Order Tracking and plain tracking fields, guest orders and other customers' orders
+left out, and large orders. Run it in both of WooCommerce's order storage modes, on a throwaway
+site, since it switches storage:
+
+```sh
+php tests/woocommerce/orders.php /path/to/wordpress hpos
+php tests/woocommerce/orders.php /path/to/wordpress posts
+```
