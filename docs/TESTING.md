@@ -45,3 +45,17 @@ node /path/to/doorman-ai/tests/e2e/signin.ts /path/to/personal-agent-protocol/ki
 
 The test agent's agent.json must list a redirect URI on its own domain (keygen adds one). The fake
 brain replaces the AI with a script, so the test needs no API key. Never install it on a real site.
+
+## Order lookup cases
+
+`tests/woocommerce/orders.php` checks what a signed-in agent is told about orders: partial and full
+refunds, a history of 60 orders (the 50 most recent listed, an older one found when the question
+names its number), tracking from WooCommerce Shipment Tracking, Advanced Shipment Tracking,
+AfterShip, YITH Order Tracking and plain tracking fields, guest orders and other customers' orders
+left out, and large orders. Run it in both of WooCommerce's order storage modes, on a throwaway
+site, since it switches storage:
+
+```sh
+php tests/woocommerce/orders.php /path/to/wordpress hpos
+php tests/woocommerce/orders.php /path/to/wordpress posts
+```

@@ -59,7 +59,7 @@ Personal agents find the new endpoint through /.well-known/poppy.json on their n
 
 = 0.3.0 =
 * AI agents can sign in to a customer's account, with the customer's consent, by Direct Sign-In or Device Sign-In (Personal Agent Protocol 1.0, section 4). The site publishes OAuth metadata at /.well-known/oauth-protected-resource and /.well-known/oauth-authorization-server.
-* With WooCommerce, a signed-in agent can ask about the customer's own orders: status, items, totals, shipping, and tracking. Read-only.
+* With WooCommerce, a signed-in agent can ask about the customer's own orders: status, items, totals, shipping, and tracking. Read-only. Tracking numbers from WooCommerce Shipment Tracking, Advanced Shipment Tracking, AfterShip, and YITH Order Tracking are included, and an order older than the 50 most recent is found when the customer gives its number.
 * When a question needs the account, the assistant asks the agent to sign in (an authorization event), and a conversation that used an account stays with that account.
 * Customers see and disconnect their connected agents at /doorman-ai/connections, and get an email for each new connection.
 * New setting: Account sign-in (on by default).

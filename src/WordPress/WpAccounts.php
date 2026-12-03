@@ -91,16 +91,45 @@ final class WpAccounts implements Accounts {
 			return 'Orders: this account has no orders.';
 		}
 		preg_match_all( '/[0-9][0-9-]{1,19}/', $question, $m );
-		$named = array_map( static fn( $n ) => ltrim( $n, '0' ), $m[0] );
+		$named = array_values( array_unique( array_filter( array_map( static fn( $n ) => ltrim( $n, '0' ), $m[0] ) ) ) );
 		$lines = array( 'Orders (newest first, ' . count( $orders ) . ( count( $orders ) >= self::LOOK_BACK ? ' most recent' : '' ) . '; dates in the site\'s time zone, ' . wp_timezone_string() . '):' );
+		$seen  = array();
 		foreach ( $orders as $i => $order ) {
 			if ( ! $order instanceof \WC_Order ) {
 				continue;
 			}
-			$full    = $i < self::RECENT || in_array( ltrim( (string) $order->get_order_number(), '0' ), $named, true );
+			$number  = ltrim( (string) $order->get_order_number(), '0' );
+			$seen[]  = $number;
+			$full    = $i < self::RECENT || in_array( $number, $named, true );
 			$lines[] = $full ? $this->order( $order ) : $this->summary( $order );
 		}
+		$older = array();
+		foreach ( array_slice( array_diff( $named, $seen ), 0, 5 ) as $number ) {
+			$order = $this->named( $account, $number );
+			if ( $order ) {
+				$older[] = $this->order( $order );
+			}
+		}
+		if ( $older ) {
+			$lines[] = 'Older orders the question names:';
+			array_push( $lines, ...$older );
+		}
 		return implode( "\n", $lines );
+	}
+
+	/**
+	 * One of the account's own orders by the number the customer knows it by, for an order older than
+	 * those listed. Sequential order number plugins map numbers to orders through the same filter
+	 * WooCommerce's order tracking form uses.
+	 */
+	private function named( int $account, string $number ): ?\WC_Order {
+		$id    = (int) apply_filters( 'woocommerce_shortcode_order_tracking_order_id', $number );
+		$order = $id > 0 ? wc_get_order( $id ) : false;
+		if ( ! $order instanceof \WC_Order || 'shop_order' !== $order->get_type() || $order->get_customer_id() !== $account
+			|| 'checkout-draft' === $order->get_status() || ltrim( (string) $order->get_order_number(), '0' ) !== $number ) {
+			return null;
+		}
+		return $order;
 	}
 
 	private function summary( \WC_Order $order ): string {
@@ -117,7 +146,7 @@ final class WpAccounts implements Accounts {
 			'- Order #' . $order->get_order_number() . ( $created ? ', placed ' . $created->date_i18n( 'Y-m-d H:i' ) : '' ),
 			'  Status: ' . wc_get_order_status_name( $order->get_status() ),
 			'  Total: ' . $order->get_total() . ' ' . $order->get_currency()
-				. ( (float) $order->get_total_refunded() > 0 ? ' (refunded ' . $order->get_total_refunded() . ')' : '' )
+				. ( (float) $order->get_total_refunded() > 0 ? ' (refunded ' . wc_format_decimal( $order->get_total_refunded(), wc_get_price_decimals() ) . ')' : '' )
 				. ( '' !== $order->get_payment_method_title() ? ', paid by ' . $order->get_payment_method_title() : '' ),
 		);
 		$items = array();
