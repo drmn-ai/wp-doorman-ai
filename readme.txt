@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.1
+Stable tag: 0.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,6 +56,9 @@ DooRMaN.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.2 =
+* Any link to #doorman-chat, or any element with the class doorman-ai-open, now opens the chat. Use it to make a page button start a conversation. A link from another page, such as /#doorman-chat, opens the chat when that page loads.
 
 = 0.3.1 =
 * New setting: Longest reply (tokens), 1,500 by default. It caps what one chat or agent reply can cost. With xAI, Grok also reasons at low effort, since reasoning is billed too. A provider that refuses these fields is asked again without them.
