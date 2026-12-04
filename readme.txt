@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.3
+Stable tag: 0.3.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,6 +56,11 @@ Doorman.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.4 =
+* A chat link can ask a question for the visitor: end it with #doorman-chat= and the question, or add a data-doorman-ask attribute. The chat opens and sends it.
+* New setting, Chat links (on by default): a plain #doorman-chat link sends its own text, such as "Book a style consultation", as the first question. Each question is one chat reply on your AI account.
+* The same question isn't sent twice on one page view, and a question in the page address isn't sent again on reload.
 
 = 0.3.3 =
 * The plugin's name is now written Doorman.ai, in the plugins list, under Settings, and in its notices. Nothing else changes: same folder, settings, tables, and endpoints, so it updates in place.

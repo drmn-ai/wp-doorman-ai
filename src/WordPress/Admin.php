@@ -74,7 +74,7 @@ final class Admin {
 		foreach ( array( 'greeting', 'instructions', 'description', 'no_person', 'blocked_agents' ) as $field ) {
 			$out[ $field ] = isset( $input[ $field ] ) ? mb_substr( sanitize_textarea_field( (string) $input[ $field ] ), 0, 4000 ) : '';
 		}
-		foreach ( array( 'agents_enabled', 'signin_enabled', 'chat_enabled', 'voice_enabled' ) as $field ) {
+		foreach ( array( 'agents_enabled', 'signin_enabled', 'chat_enabled', 'voice_enabled', 'ask_link_text' ) as $field ) {
 			$out[ $field ] = empty( $input[ $field ] ) ? 0 : 1;
 		}
 		$out['color']         = sanitize_hex_color( (string) ( $input['color'] ?? '' ) ) ?: Plugin::defaults()['color'];
@@ -145,6 +145,7 @@ final class Admin {
 					<?php
 					$this->checkbox( 'chat_enabled', __( 'Chat', 'doorman-ai' ), __( 'Show the chat assistant to visitors', 'doorman-ai' ) );
 					$this->checkbox( 'voice_enabled', __( 'Voice', 'doorman-ai' ), __( 'Let visitors talk to the assistant', 'doorman-ai' ) );
+					$this->checkbox( 'ask_link_text', __( 'Chat links', 'doorman-ai' ), __( 'When a #doorman-chat link has no question of its own, send its text as the visitor\'s first question. To give a link its own question, end it with #doorman-chat= and the question.', 'doorman-ai' ) );
 					$this->text( 'assistant_name', __( 'Assistant name', 'doorman-ai' ), __( 'Optional. Shown in the widget and to personal agents.', 'doorman-ai' ) );
 					$this->text( 'greeting', __( 'Greeting', 'doorman-ai' ), __( 'Optional first message in the widget.', 'doorman-ai' ) );
 					$this->textarea( 'instructions', __( 'Instructions', 'doorman-ai' ), __( 'Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products.', 'doorman-ai' ) );

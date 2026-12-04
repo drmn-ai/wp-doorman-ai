@@ -105,23 +105,56 @@ form svg { width: 18px; height: 18px; }
 			// Any link to #doorman-chat on this page, or any element with the class
 			// doorman-ai-open, opens the chat. Capture phase, so a theme's own handler
 			// for # links (smooth scrolling, say) can't swallow the click first.
+			// A link can also ask a question for the visitor: #doorman-chat=Your question,
+			// or a data-doorman-ask attribute. With the "send the link's text" setting on,
+			// a plain #doorman-chat link sends its own text.
 			document.addEventListener( 'click', ( e ) => {
 				const el = e.target && e.target.closest ? e.target.closest( 'a[href*="#doorman-chat"], .doorman-ai-open' ) : null;
 				if ( ! el || this.contains( el ) ) {
 					return;
 				}
+				let question = null;
 				if ( el.tagName === 'A' ) {
 					const url = new URL( el.href, location.href );
-					if ( url.hash !== '#doorman-chat' || url.origin + url.pathname !== location.origin + location.pathname ) {
+					question = fromHash( url.hash );
+					if ( null === question || url.origin + url.pathname !== location.origin + location.pathname ) {
 						return; // A link to another page: let it go there; the hash opens the chat on arrival.
 					}
 				}
 				e.preventDefault();
 				toggle( true );
+				const attr = el.getAttribute( 'data-doorman-ask' );
+				if ( attr && attr.trim() ) {
+					question = attr;
+				} else if ( ! question && cfg.askLinkText ) {
+					question = ( el.textContent || el.getAttribute( 'aria-label' ) || '' ).replace( /\s+/g, ' ' );
+				}
+				this.ask( question );
 			}, true );
-			if ( location.hash === '#doorman-chat' ) {
+			const arrival = fromHash( location.hash );
+			if ( null !== arrival ) {
 				toggle( true );
+				if ( arrival ) {
+					// Drop the question from the address, so a reload doesn't ask it again.
+					history.replaceState( null, '', location.pathname + location.search + '#doorman-chat' );
+					this.ask( arrival );
+				}
 			}
+		}
+
+		/** Sends a question for the visitor, once per page view, if chat is on and nothing is in flight. */
+		ask( question ) {
+			const text = ( question || '' ).trim().slice( 0, 500 );
+			if ( ! text || ! this.input || this.busy ) {
+				return;
+			}
+			this.asked = this.asked || new Set();
+			if ( this.asked.has( text ) ) {
+				return; // The same button clicked again: the answer is already in the chat.
+			}
+			this.asked.add( text );
+			this.input.value = text;
+			this.send();
 		}
 
 		add( kind, text ) {
@@ -298,6 +331,24 @@ form svg { width: 18px; height: 18px; }
 
 	function esc( s ) {
 		return String( s ).replace( /[&<>"']/g, ( c ) => ( { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ c ] ) );
+	}
+	/**
+	 * Reads a #doorman-chat hash. Returns null when it isn't one, '' for a plain
+	 * #doorman-chat, or the question in #doorman-chat=Your%20question.
+	 */
+	function fromHash( hash ) {
+		if ( hash === '#doorman-chat' ) {
+			return '';
+		}
+		if ( ! hash.startsWith( '#doorman-chat=' ) ) {
+			return null;
+		}
+		const raw = hash.slice( 14 ).replace( /\+/g, ' ' );
+		try {
+			return decodeURIComponent( raw ).trim();
+		} catch ( err ) {
+			return raw.trim();
+		}
 	}
 	function toBase64( buffer ) {
 		const bytes = new Uint8Array( buffer );

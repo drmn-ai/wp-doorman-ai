@@ -85,6 +85,7 @@ final class Plugin {
 			'signin_enabled' => 1,
 			'chat_enabled'   => 1,
 			'voice_enabled'  => 1,
+			'ask_link_text'  => 1,
 			'assistant_name' => '',
 			'greeting'       => '',
 			'instructions'   => '',

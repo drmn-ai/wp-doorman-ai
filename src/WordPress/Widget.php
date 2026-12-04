@@ -39,6 +39,7 @@ final class Widget {
 					'worklet' => $base . 'mic-worklet.js?ver=' . DOORMAN_AI_VERSION,
 					'chat'    => $chat,
 					'voice'   => $voice,
+					'askLinkText' => (bool) $this->plugin->setting( 'ask_link_text' ),
 					'color'   => sanitize_hex_color( (string) $this->plugin->setting( 'color' ) ) ?: '#1f2937',
 					'text'    => array(
 						/* translators: %s: site name */
