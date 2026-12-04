@@ -40,6 +40,6 @@ final class ReplayGuard {
 		if ( $this->db->all( "SELECT jkey FROM {$table} WHERE jkey = ?", array( $key ) ) ) {
 			return false;
 		}
-		throw PapError::serverError( 'The site could not record this request because a DooRMaN.ai database table needed repair. It has been repaired, so try again.' );
+		throw PapError::serverError( 'The site could not record this request because a Doorman.ai database table needed repair. It has been repaired, so try again.' );
 	}
 }

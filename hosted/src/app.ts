@@ -345,7 +345,7 @@ export function createApp(deps: AppDeps): Hono {
 		});
 	});
 
-	app.get('/', (c) => c.text(`DooRMaN.ai answers here for ${current(c).config.name}.`, 200, { 'Cache-Control': 'public, max-age=300' }));
+	app.get('/', (c) => c.text(`Doorman.ai answers here for ${current(c).config.name}.`, 200, { 'Cache-Control': 'public, max-age=300' }));
 
 	app.notFound((c) => c.text('Not found.', 404, { 'Cache-Control': 'no-store' }));
 

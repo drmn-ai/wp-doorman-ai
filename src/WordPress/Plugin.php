@@ -341,7 +341,7 @@ final class Plugin {
 	public function databaseFailed(): void {
 		global $wpdb;
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-		error_log( 'DooRMaN.ai: database write failed: ' . ( '' !== $wpdb->last_error ? $wpdb->last_error : 'no error message' ) );
+		error_log( 'Doorman.ai: database write failed: ' . ( '' !== $wpdb->last_error ? $wpdb->last_error : 'no error message' ) );
 		if ( ! get_transient( self::REPAIR_WAIT ) && Tables::problems() ) {
 			$this->install();
 		}

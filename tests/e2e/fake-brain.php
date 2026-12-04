@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: DooRMaN.ai test brain
+ * Plugin Name: Doorman.ai test brain
  * Description: For the sign-in end-to-end test only. Replaces the AI with a script: it repeats the
  * account information it was given, or asks for sign-in when a question needs an account it can't see.
  * Copy to wp-content/mu-plugins on a throwaway site. Never on a real site.

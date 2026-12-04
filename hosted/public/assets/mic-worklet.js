@@ -1,4 +1,4 @@
-/* DooRMaN.ai: sends microphone audio to the page in 100 ms chunks of 16-bit PCM. */
+/* Doorman.ai: sends microphone audio to the page in 100 ms chunks of 16-bit PCM. */
 class DoormanAiMic extends AudioWorkletProcessor {
 	constructor() {
 		super();

@@ -1,10 +1,10 @@
-=== DooRMaN.ai ===
+=== Doorman.ai ===
 Contributors: (add your WordPress.org username)
 Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.2
+Stable tag: 0.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ A chat and voice assistant for your visitors, and a Personal Agent Protocol endp
 
 == Description ==
 
-DooRMaN.ai gives your site a concierge desk that is open to people and to their AI agents.
+Doorman.ai gives your site a concierge desk that is open to people and to their AI agents.
 
 * Chat for visitors, answered from your pages, posts, and products.
 * Voice for visitors, using xAI's Grok Voice API.
@@ -43,19 +43,22 @@ Offered access:
 * account:read: the account's name and email address.
 * orders:read (with WooCommerce): the account's own orders, with tracking numbers from WooCommerce Shipment Tracking, Advanced Shipment Tracking, AfterShip, and YITH Order Tracking.
 
-Turn sign-in off under Settings → DooRMaN.ai → Account sign-in. Agents already connected keep working until the customer disconnects them. Developers can change the scopes with the doorman_ai_scopes filter and the account information with doorman_ai_account_facts.
+Turn sign-in off under Settings → Doorman.ai → Account sign-in. Agents already connected keep working until the customer disconnects them. Developers can change the scopes with the doorman_ai_scopes filter and the account information with doorman_ai_account_facts.
 
 == Upgrading from Open Concierge ==
 
-DooRMaN.ai is the new name of Open Concierge. WordPress sees it as a new plugin, so:
+Doorman.ai is the new name of Open Concierge. WordPress sees it as a new plugin, so:
 
-1. Install and activate DooRMaN.ai. It stays idle while Open Concierge is active.
-2. Deactivate Open Concierge. DooRMaN.ai then copies its settings and takes over its conversation log.
-3. Check Settings → DooRMaN.ai, then delete Open Concierge.
+1. Install and activate Doorman.ai. It stays idle while Open Concierge is active.
+2. Deactivate Open Concierge. Doorman.ai then copies its settings and takes over its conversation log.
+3. Check Settings → Doorman.ai, then delete Open Concierge.
 
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.3 =
+* The plugin's name is now written Doorman.ai, in the plugins list, under Settings, and in its notices. Nothing else changes: same folder, settings, tables, and endpoints, so it updates in place.
 
 = 0.3.2 =
 * Any link to #doorman-chat, or any element with the class doorman-ai-open, now opens the chat. Use it to make a page button start a conversation. A link from another page, such as /#doorman-chat, opens the chat when that page loads.
@@ -77,12 +80,12 @@ Personal agents find the new endpoint through /.well-known/poppy.json on their n
 
 = 0.2.1 =
 * Fixed: switching from Open Concierge could lose database tables when several page loads arrived at the same moment, after which every personal agent was refused with "This Session JWT was already used." The move now runs in one page load at a time.
-* DooRMaN.ai now checks its tables on update and repairs them: it creates missing ones, adopts an Open Concierge table left behind, and sets a table in an old layout aside under a new name, so its data is kept, before starting a fresh one.
+* Doorman.ai now checks its tables on update and repairs them: it creates missing ones, adopts an Open Concierge table left behind, and sets a table in an old layout aside under a new name, so its data is kept, before starting a fresh one.
 * A database that refuses a write now gets a server_error answer, a line in the PHP error log, and an immediate repair, rather than being reported to the agent as a replayed Session JWT.
-* Settings → DooRMaN.ai shows a Database row with the state of the tables and any recent repair.
+* Settings → Doorman.ai shows a Database row with the state of the tables and any recent repair.
 
 = 0.2.0 =
-* Renamed from Open Concierge to DooRMaN.ai, with a one-time move of the old settings and data.
+* Renamed from Open Concierge to Doorman.ai, with a one-time move of the old settings and data.
 * /.well-known/poppy.json is served only on the site's own host, so organization.domain always matches the host that served it. Requests on any other host, such as the bare domain of a www site, redirect there.
 
 = 0.1.0 =

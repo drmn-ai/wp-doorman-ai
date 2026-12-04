@@ -1,5 +1,5 @@
 // End-to-end test of Personal Agent sign-in and the order lookup, against a throwaway WordPress with
-// DooRMaN.ai and WooCommerce active, tests/e2e/fake-brain.php in mu-plugins, and the data from
+// Doorman.ai and WooCommerce active, tests/e2e/fake-brain.php in mu-plugins, and the data from
 // tests/e2e/setup.php. It acts as the test Personal Agent of the PAP validator kit, whose .poppy
 // folder must be in the current directory, and as the site's customers in a browser.
 //

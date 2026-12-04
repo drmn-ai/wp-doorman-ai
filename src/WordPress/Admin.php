@@ -1,6 +1,6 @@
 <?php
 /**
- * Settings → DooRMaN.ai: one key to paste, a status checklist, and a log of agent conversations.
+ * Settings → Doorman.ai: one key to paste, a status checklist, and a log of agent conversations.
  *
  * @package DoormanAi
  */
@@ -22,7 +22,7 @@ final class Admin {
 	}
 
 	public function menu(): void {
-		add_options_page( 'DooRMaN.ai', 'DooRMaN.ai', 'manage_options', self::PAGE, array( $this, 'page' ) );
+		add_options_page( 'Doorman.ai', 'Doorman.ai', 'manage_options', self::PAGE, array( $this, 'page' ) );
 	}
 
 	/** @param array<int,string> $links */
@@ -99,7 +99,7 @@ final class Admin {
 		$key  = (string) $p->setting( 'api_key' );
 		?>
 		<div class="wrap">
-			<h1>DooRMaN.ai</h1>
+			<h1>Doorman.ai</h1>
 			<p><?php esc_html_e( 'A chat and voice assistant for your visitors, and a Personal Agent Protocol endpoint for their AI agents.', 'doorman-ai' ); ?></p>
 
 			<h2><?php esc_html_e( 'Status', 'doorman-ai' ); ?></h2>

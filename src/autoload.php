@@ -1,6 +1,6 @@
 <?php
 /**
- * Minimal PSR-4 autoloader for DooRMaN.ai and its bundled libraries.
+ * Minimal PSR-4 autoloader for Doorman.ai and its bundled libraries.
  */
 
 declare(strict_types=1);
