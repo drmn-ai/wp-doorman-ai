@@ -81,6 +81,7 @@ final class Admin {
 		$out['daily_replies'] = max( 0, min( 100000, (int) ( $input['daily_replies'] ?? 500 ) ) );
 		$out['daily_voice']   = max( 0, min( 10000, (int) ( $input['daily_voice'] ?? 40 ) ) );
 		$out['voice_minutes'] = max( 1, min( 25, (int) ( $input['voice_minutes'] ?? 5 ) ) );
+		$out['max_reply_tokens'] = max( 0, min( 16000, (int) ( $input['max_reply_tokens'] ?? 1500 ) ) );
 
 		delete_transient( 'dai_overview' );
 		delete_transient( 'doorman_ai_provider_check' );
@@ -175,6 +176,7 @@ final class Admin {
 				<table class="form-table" role="presentation">
 					<?php
 					$this->number( 'daily_replies', __( 'Replies per day', 'doorman-ai' ), __( 'Chat and agent replies combined. After this, the assistant says it is done for the day.', 'doorman-ai' ) );
+					$this->number( 'max_reply_tokens', __( 'Longest reply (tokens)', 'doorman-ai' ), __( 'Caps what one chat or agent reply can cost. About 750 words per 1,000 tokens. 0 means no cap. With xAI, the assistant also reasons at low effort, since reasoning is billed too.', 'doorman-ai' ) );
 					$this->number( 'daily_voice', __( 'Voice calls per day', 'doorman-ai' ) );
 					$this->number( 'voice_minutes', __( 'Minutes per voice call', 'doorman-ai' ), __( 'The widget ends the call after this long.', 'doorman-ai' ) );
 					?>

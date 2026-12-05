@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,6 +56,10 @@ DooRMaN.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.1 =
+* New setting: Longest reply (tokens), 1,500 by default. It caps what one chat or agent reply can cost. With xAI, Grok also reasons at low effort, since reasoning is billed too. A provider that refuses these fields is asked again without them.
+* The protocol validator's test messages get a fixed answer, with no AI call, so running the validator no longer spends AI credit or the daily reply allowance.
 
 = 0.3.0 =
 * AI agents can sign in to a customer's account, with the customer's consent, by Direct Sign-In or Device Sign-In (Personal Agent Protocol 1.0, section 4). The site publishes OAuth metadata at /.well-known/oauth-protected-resource and /.well-known/oauth-authorization-server.
