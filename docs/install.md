@@ -8,7 +8,7 @@ Doorman.ai puts a concierge desk on a WordPress site. Once installed, it gives y
 
 This guide covers the basic installation. If your site runs WooCommerce, read [WooCommerce order lookup](woocommerce.md) next.
 
-This guide describes version 0.3.3.
+This guide describes version 0.3.4.
 
 ## Before you start
 
@@ -88,6 +88,7 @@ Under **On your website**:
 | Greeting | Optional first message in the widget. Without it: "Hi! Ask me anything about *your site name*." |
 | Instructions | Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products. |
 | Color | The widget's color. Also used for the main button on the sign-in pages. |
+| Widget position | Where the chat button sits: bottom right (the default), bottom left, bottom center, middle right, or middle left. Use it to move the button clear of another chat bubble, such as WhatsApp or live chat. On a narrow screen the middle positions drop to the bottom of that side. |
 | Voice | The voice's name. Default `eve`. |
 | Voice model | Default `grok-voice-latest`. |
 
@@ -110,6 +111,14 @@ The widget appears on every page of the public site. Its header says it's an AI 
 
 ```php
 add_filter( 'doorman_ai_show_widget', fn() => ! is_page( 'checkout' ) );
+```
+
+**Moving the widget on one page.** **Widget position** applies to the whole site. The `doorman_ai_widget_position` filter overrides it for the current page. Return one of `bottom-right`, `bottom-left`, `bottom-center`, `middle-right`, or `middle-left`. Any other value is treated as `bottom-right`.
+
+```php
+add_filter( 'doorman_ai_widget_position', function ( $position ) {
+	return is_page( 'contact' ) ? 'bottom-left' : $position;
+} );
 ```
 
 ## 6. Set up the personal agent endpoint

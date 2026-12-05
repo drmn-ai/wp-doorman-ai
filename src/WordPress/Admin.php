@@ -78,6 +78,8 @@ final class Admin {
 			$out[ $field ] = empty( $input[ $field ] ) ? 0 : 1;
 		}
 		$out['color']         = sanitize_hex_color( (string) ( $input['color'] ?? '' ) ) ?: Plugin::defaults()['color'];
+		$position               = isset( $input['widget_position'] ) ? (string) $input['widget_position'] : (string) ( $old['widget_position'] ?? '' );
+		$out['widget_position'] = Plugin::widgetPosition( sanitize_text_field( $position ) );
 		$out['daily_replies'] = max( 0, min( 100000, (int) ( $input['daily_replies'] ?? 500 ) ) );
 		$out['daily_voice']   = max( 0, min( 10000, (int) ( $input['daily_voice'] ?? 40 ) ) );
 		$out['voice_minutes'] = max( 1, min( 25, (int) ( $input['voice_minutes'] ?? 5 ) ) );
@@ -154,6 +156,18 @@ final class Admin {
 						<td><input id="fd-color" type="color" name="<?php echo esc_attr( $name ); ?>[color]" value="<?php echo esc_attr( (string) $p->setting( 'color' ) ); ?>"></td>
 					</tr>
 					<?php
+					$this->select(
+						'widget_position',
+						__( 'Widget position', 'doorman-ai' ),
+						array(
+							'bottom-right'  => __( 'Bottom right', 'doorman-ai' ),
+							'bottom-left'   => __( 'Bottom left', 'doorman-ai' ),
+							'bottom-center' => __( 'Bottom center', 'doorman-ai' ),
+							'middle-right'  => __( 'Middle right', 'doorman-ai' ),
+							'middle-left'   => __( 'Middle left', 'doorman-ai' ),
+						),
+						__( 'Move it away from other chat bubbles, such as WhatsApp or live chat.', 'doorman-ai' )
+					);
 					$this->text( 'voice_name', __( 'Voice', 'doorman-ai' ) );
 					$this->text( 'voice_model', __( 'Voice model', 'doorman-ai' ) );
 					?>
@@ -347,6 +361,24 @@ final class Admin {
 			$help ? '<p class="description">' . esc_html( $help ) . '</p>' : '',
 			(int) $rows
 		);
+	}
+
+	/**
+	 * @param array<string,string> $choices Value => label.
+	 */
+	private function select( string $key, string $label, array $choices, string $help = '' ): void {
+		$current = (string) $this->plugin->setting( $key );
+		echo '<tr><th scope="row"><label for="fd-' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td>';
+		echo '<select id="fd-' . esc_attr( $key ) . '" name="' . esc_attr( Plugin::OPTION . '[' . $key . ']' ) . '">';
+		foreach ( $choices as $value => $text ) {
+			$value = (string) $value;
+			echo '<option value="' . esc_attr( $value ) . '"' . selected( $current, $value, false ) . '>' . esc_html( $text ) . '</option>';
+		}
+		echo '</select>';
+		if ( '' !== $help ) {
+			echo '<p class="description">' . esc_html( $help ) . '</p>';
+		}
+		echo '</td></tr>';
 	}
 
 	private function checkbox( string $key, string $label, string $text ): void {

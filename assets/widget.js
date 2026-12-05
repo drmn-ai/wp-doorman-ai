@@ -7,19 +7,35 @@
 	}
 	const t = cfg.text;
 	const RATE = 24000;
+	const POSITIONS = [ 'bottom-right', 'bottom-left', 'bottom-center', 'middle-right', 'middle-left' ];
+	const position = POSITIONS.indexOf( cfg.position ) === -1 ? 'bottom-right' : cfg.position;
 
 	const css = `
 :host { all: initial; position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
 	font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111827; }
+:host(.bottom-left) { right: auto; left: 20px; }
+:host(.bottom-center) { right: auto; left: 50%; transform: translateX(-50%); }
+:host(.middle-right) { bottom: auto; top: 50%; transform: translateY(-50%); }
+:host(.middle-left) { right: auto; bottom: auto; left: 20px; top: 50%; transform: translateY(-50%); }
 * { box-sizing: border-box; }
 button { font: inherit; cursor: pointer; border: 0; }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--fd); outline-offset: 2px; }
 .launch { width: 56px; height: 56px; border-radius: 50%; background: var(--fd); color: #fff;
 	display: grid; place-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.22); margin-left: auto; }
+:host(.bottom-left) .launch { margin-left: 0; margin-right: auto; }
+:host(.bottom-center) .launch { margin-left: auto; margin-right: auto; }
+:host(.middle-right) .wrap { display: flex; flex-direction: row; align-items: center; }
+:host(.middle-left) .wrap { display: flex; flex-direction: row-reverse; align-items: center; }
+:host(.middle-right) .launch, :host(.middle-left) .launch { margin-left: 0; margin-right: 0; flex: none; }
 .launch svg { width: 26px; height: 26px; }
-.panel { display: none; flex-direction: column; width: min(380px, calc(100vw - 24px));
+.panel { display: none; flex-direction: column; width: min(380px, calc(100vw - 40px));
 	height: min(560px, calc(100vh - 110px)); margin-bottom: 12px; background: #fff; border-radius: 16px;
 	box-shadow: 0 12px 40px rgba(0,0,0,.24); overflow: hidden; }
+/* 108px: 20px edges, the 56px launcher, and the 12px gap, so a side panel stays on screen. */
+:host(.middle-right) .panel, :host(.middle-left) .panel {
+	width: min(380px, calc(100vw - 108px)); height: min(560px, calc(100vh - 40px)); margin-bottom: 0; }
+:host(.middle-right) .panel { margin-right: 12px; }
+:host(.middle-left) .panel { margin-left: 12px; }
 .open .panel { display: flex; }
 header { background: var(--fd); color: #fff; padding: 14px 16px; display: flex; align-items: center; gap: 10px; }
 header div { flex: 1; min-width: 0; }
@@ -41,6 +57,14 @@ form button.ghost { background: #f3f4f6; color: #111827; display: inline-flex; a
 form button.live { background: #b91c1c; color: #fff; }
 form button:disabled { opacity: .55; cursor: default; }
 form svg { width: 18px; height: 18px; }
+@media (max-width: 520px) {
+	:host(.middle-right), :host(.middle-left) { top: auto; bottom: 20px; transform: none; }
+	:host(.middle-right) .wrap, :host(.middle-left) .wrap { flex-direction: column; align-items: stretch; }
+	:host(.middle-right) .panel, :host(.middle-left) .panel {
+		width: min(380px, calc(100vw - 40px)); height: min(560px, calc(100vh - 110px)); margin: 0 0 12px; }
+	:host(.middle-right) .launch { margin-left: auto; }
+	:host(.middle-left) .launch { margin-left: 0; margin-right: auto; }
+}
 @media (prefers-reduced-motion: no-preference) { .panel { animation: fd-in .16s ease-out; } }
 @keyframes fd-in { from { opacity: 0; transform: translateY(8px); } }
 `;
@@ -51,6 +75,7 @@ form svg { width: 18px; height: 18px; }
 
 	class Widget extends HTMLElement {
 		connectedCallback() {
+			this.classList.add( position );
 			const root = this.attachShadow( { mode: 'open' } );
 			this.style.setProperty( '--fd', cfg.color );
 			root.innerHTML = `<style>${ css }</style>
