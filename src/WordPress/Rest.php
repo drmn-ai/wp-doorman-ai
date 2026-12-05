@@ -256,10 +256,21 @@ final class Rest {
 		} catch ( \Throwable $e ) {
 			$reply = '';
 		}
+		$sent  = false;
+		$split = \DoormanAi\Core\VisitorRequest::extract( $reply );
+		$reply = $split['text'];
+		if ( null !== $split['request'] && $this->plugin->setting( 'requests_enabled' ) ) {
+			$sent = ( new VisitorRequests( $this->plugin ) )->submit( $split['request'] );
+			if ( ! $sent ) {
+				$reply = __( 'Sorry, I couldn\'t pass that on just now. Please try again tomorrow, or use the site\'s contact page.', 'doorman-ai' );
+			} elseif ( '' === $reply ) {
+				$reply = __( 'Thanks, I\'ve passed your request on. You\'ll hear back directly.', 'doorman-ai' );
+			}
+		}
 		if ( '' === $reply ) {
 			$reply = __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' );
 		}
-		return $this->ok( array( 'reply' => $reply ) );
+		return $this->ok( $sent ? array( 'reply' => $reply, 'request' => true ) : array( 'reply' => $reply ) );
 	}
 
 	/** Gives the widget a short-lived token so the browser can open its own connection to the voice API. */

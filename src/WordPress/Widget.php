@@ -58,6 +58,7 @@ final class Widget {
 						'mic'        => __( 'Allow the microphone to talk with the assistant.', 'doorman-ai' ),
 						'error'      => __( 'Something went wrong. Please try again.', 'doorman-ai' ),
 						'ended'      => __( 'Call ended.', 'doorman-ai' ),
+						'sent'       => __( 'Request sent.', 'doorman-ai' ),
 					),
 				)
 			) . ';',

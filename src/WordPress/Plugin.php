@@ -86,6 +86,9 @@ final class Plugin {
 			'chat_enabled'   => 1,
 			'voice_enabled'  => 1,
 			'ask_link_text'  => 1,
+			'requests_enabled' => 0,
+			'requests_email' => '',
+			'requests_ask'   => '',
 			'assistant_name' => '',
 			'greeting'       => '',
 			'instructions'   => '',
@@ -179,6 +182,8 @@ final class Plugin {
 				'instructions'   => (string) $this->setting( 'instructions' ),
 				'assistant_name' => (string) $this->setting( 'assistant_name' ),
 				'max_reply_tokens' => (int) $this->setting( 'max_reply_tokens' ),
+				'requests'       => (bool) $this->setting( 'requests_enabled' ),
+				'requests_ask'   => (string) $this->setting( 'requests_ask' ),
 			)
 		);
 	}

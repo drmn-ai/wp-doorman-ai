@@ -29,6 +29,7 @@ header button { background: transparent; color: #fff; font-size: 22px; line-heig
 .log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: #f9fafb; }
 .msg { max-width: 85%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg a { color: inherit; }
+.bot a { color: var(--fd); text-decoration: underline; }
 .bot { background: #fff; border: 1px solid #e5e7eb; align-self: flex-start; border-bottom-left-radius: 4px; }
 .me { background: var(--fd); color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
 .note { align-self: center; font-size: 12.5px; color: #6b7280; text-align: center; }
@@ -160,7 +161,11 @@ form svg { width: 18px; height: 18px; }
 		add( kind, text ) {
 			const el = document.createElement( 'div' );
 			el.className = kind === 'note' ? 'note' : 'msg ' + kind;
-			el.textContent = text;
+			if ( kind === 'bot' ) {
+				linkify( el, text );
+			} else {
+				el.textContent = text;
+			}
 			this.log.appendChild( el );
 			this.log.scrollTop = this.log.scrollHeight;
 			return el;
@@ -193,9 +198,13 @@ form svg { width: 18px; height: 18px; }
 				const data = await res.json();
 				const reply = data.reply || data.message || t.error;
 				typing.className = 'msg bot';
-				typing.textContent = reply;
+				typing.textContent = '';
+				linkify( typing, reply );
 				if ( data.reply ) {
 					this.history.push( { role: 'assistant', content: reply } );
+				}
+				if ( data.request && t.sent ) {
+					this.add( 'note', t.sent );
 				}
 			} catch ( err ) {
 				typing.className = 'note';
@@ -349,6 +358,31 @@ form svg { width: 18px; height: 18px; }
 		} catch ( err ) {
 			return raw.trim();
 		}
+	}
+	/**
+	 * Puts text in an element, with each http(s) address as a link that opens in a new tab.
+	 * Built from text nodes and anchors, never HTML, so a reply can't inject markup.
+	 */
+	function linkify( el, text ) {
+		const re = /https?:\/\/[^\s<>"']+/g;
+		let last = 0;
+		let m;
+		while ( ( m = re.exec( text ) ) ) {
+			let url = m[ 0 ].replace( /[.,;:!?)\]]+$/, '' );
+			if ( url.length < 9 ) {
+				continue;
+			}
+			el.appendChild( document.createTextNode( text.slice( last, m.index ) ) );
+			const a = document.createElement( 'a' );
+			a.href = url;
+			a.target = '_blank';
+			a.rel = 'noopener';
+			a.textContent = url.replace( /^https?:\/\/(www\.)?/, '' ).replace( /\/$/, '' );
+			el.appendChild( a );
+			last = m.index + url.length;
+			re.lastIndex = last;
+		}
+		el.appendChild( document.createTextNode( text.slice( last ) ) );
 	}
 	function toBase64( buffer ) {
 		const bytes = new Uint8Array( buffer );

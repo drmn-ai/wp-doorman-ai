@@ -71,10 +71,11 @@ final class Admin {
 			$value         = isset( $input[ $field ] ) ? sanitize_text_field( (string) $input[ $field ] ) : '';
 			$out[ $field ] = '' !== $value || 'assistant_name' === $field ? $value : Plugin::defaults()[ $field ];
 		}
-		foreach ( array( 'greeting', 'instructions', 'description', 'no_person', 'blocked_agents' ) as $field ) {
+		$out['requests_email'] = sanitize_email( (string) ( $input['requests_email'] ?? '' ) );
+		foreach ( array( 'greeting', 'instructions', 'description', 'no_person', 'blocked_agents', 'requests_ask' ) as $field ) {
 			$out[ $field ] = isset( $input[ $field ] ) ? mb_substr( sanitize_textarea_field( (string) $input[ $field ] ), 0, 4000 ) : '';
 		}
-		foreach ( array( 'agents_enabled', 'signin_enabled', 'chat_enabled', 'voice_enabled', 'ask_link_text' ) as $field ) {
+		foreach ( array( 'agents_enabled', 'signin_enabled', 'chat_enabled', 'voice_enabled', 'ask_link_text', 'requests_enabled' ) as $field ) {
 			$out[ $field ] = empty( $input[ $field ] ) ? 0 : 1;
 		}
 		$out['color']         = sanitize_hex_color( (string) ( $input['color'] ?? '' ) ) ?: Plugin::defaults()['color'];
@@ -160,6 +161,16 @@ final class Admin {
 					?>
 				</table>
 
+				<h2><?php esc_html_e( 'Requests from visitors', 'doorman-ai' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<?php
+					$this->checkbox( 'requests_enabled', __( 'Take requests', 'doorman-ai' ), __( 'In the chat, the assistant can take a visitor\'s request, such as booking a consultation, and email it to you. It asks for their details, reads them back, and sends only once they confirm. It never books or promises anything.', 'doorman-ai' ) );
+					/* translators: %s: the site's admin email address */
+					$this->text( 'requests_email', __( 'Send requests to', 'doorman-ai' ), sprintf( __( 'Optional. Leave empty to use the admin email, %s. Requests are also listed at the bottom of this page, in case an email doesn\'t arrive.', 'doorman-ai' ), (string) get_option( 'admin_email' ) ) );
+					$this->textarea( 'requests_ask', __( 'What to ask for', 'doorman-ai' ), __( 'Optional. Besides a name and an email or phone, which the assistant always asks for. For example: what the consultation is for, in person or online, and preferred days and times.', 'doorman-ai' ), 2 );
+					?>
+				</table>
+
 				<h2><?php esc_html_e( 'For personal AI agents', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
@@ -184,6 +195,8 @@ final class Admin {
 				</table>
 				<?php submit_button(); ?>
 			</form>
+
+			<?php $this->visitorRequests(); ?>
 
 			<h2><?php esc_html_e( 'Recent conversations with personal agents', 'doorman-ai' ); ?></h2>
 			<?php $this->conversations(); ?>
@@ -325,6 +338,37 @@ final class Admin {
 			esc_attr( (string) $this->plugin->setting( $key ) ),
 			$help ? '<p class="description">' . esc_html( $help ) . '</p>' : ''
 		);
+	}
+
+	/** The latest requests visitors passed on through the chat. */
+	private function visitorRequests(): void {
+		$rows = ( new VisitorRequests( $this->plugin ) )->recent();
+		if ( ! $rows && ! $this->plugin->setting( 'requests_enabled' ) ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Recent requests from visitors', 'doorman-ai' ) . '</h2>';
+		if ( ! $rows ) {
+			echo '<p>' . esc_html__( 'None yet.', 'doorman-ai' ) . '</p>';
+			return;
+		}
+		echo '<table class="widefat striped" style="max-width:900px"><thead><tr>';
+		foreach ( array( __( 'When asked', 'doorman-ai' ), __( 'Name', 'doorman-ai' ), __( 'Contact', 'doorman-ai' ), __( 'About', 'doorman-ai' ), __( 'Preferred time', 'doorman-ai' ), __( 'Emailed', 'doorman-ai' ) ) as $head ) {
+			echo '<th>' . esc_html( $head ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		foreach ( $rows as $r ) {
+			$at = strtotime( (string) ( $r['at'] ?? '' ) );
+			printf(
+				'<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>',
+				esc_html( $at ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $at ) : '' ),
+				esc_html( (string) ( $r['name'] ?? '' ) ),
+				esc_html( (string) ( $r['contact'] ?? '' ) ),
+				esc_html( trim( (string) ( $r['topic'] ?? '' ) . ( '' !== (string) ( $r['notes'] ?? '' ) ? ' (' . $r['notes'] . ')' : '' ) ) ),
+				esc_html( (string) ( $r['when'] ?? '' ) ),
+				'1' === ( $r['mailed'] ?? '' ) ? esc_html__( 'Yes', 'doorman-ai' ) : esc_html__( 'No: check your site\'s email sending', 'doorman-ai' )
+			);
+		}
+		echo '</tbody></table>';
 	}
 
 	private function number( string $key, string $label, string $help = '' ): void {
