@@ -2,7 +2,7 @@
   "name": "doorman-ai-hosted",
   "private": true,
   "version": "0.1.0",
-  "description": "DooRMaN.ai for sites that can't run a plugin, such as Wix: a hosted chat and voice assistant and Personal Agent Protocol endpoint.",
+  "description": "Doorman.ai for sites that can't run a plugin, such as Wix: a hosted chat and voice assistant and Personal Agent Protocol endpoint.",
   "type": "module",
   "engines": {
     "node": ">=22.18"

@@ -7,7 +7,7 @@
  *   php tests/woocommerce/orders.php /path/to/wordpress posts     (switches the site to posts storage)
  *   php tests/woocommerce/orders.php /path/to/wordpress hpos      (switches it to the orders tables)
  *
- * Use a throwaway site with DooRMaN.ai and WooCommerce active: it adds customers, products and
+ * Use a throwaway site with Doorman.ai and WooCommerce active: it adds customers, products and
  * orders, and switches storage the way WooCommerce's settings do.
  */
 
@@ -27,7 +27,7 @@ if ( ! is_file( $wp_dir . '/wp-load.php' ) || ! in_array( $mode, array( '', 'pos
 $_SERVER['HTTP_HOST'] = $_SERVER['HTTP_HOST'] ?? 'localhost';
 require $wp_dir . '/wp-load.php';
 if ( ! class_exists( WpAccounts::class ) || ! WpAccounts::shop() ) {
-	fwrite( STDERR, "Activate DooRMaN.ai and WooCommerce in that WordPress first.\n" );
+	fwrite( STDERR, "Activate Doorman.ai and WooCommerce in that WordPress first.\n" );
 	exit( 2 );
 }
 

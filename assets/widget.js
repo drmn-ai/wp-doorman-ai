@@ -1,4 +1,4 @@
-/* DooRMaN.ai widget: chat and voice for website visitors. No dependencies. */
+/* Doorman.ai widget: chat and voice for website visitors. No dependencies. */
 ( function () {
 	'use strict';
 	const cfg = window.DoormanAi;
@@ -100,6 +100,27 @@ form svg { width: 18px; height: 18px; }
 			}
 			if ( this.talk ) {
 				this.talk.addEventListener( 'click', () => ( this.call ? this.endCall() : this.startCall() ) );
+			}
+
+			// Any link to #doorman-chat on this page, or any element with the class
+			// doorman-ai-open, opens the chat. Capture phase, so a theme's own handler
+			// for # links (smooth scrolling, say) can't swallow the click first.
+			document.addEventListener( 'click', ( e ) => {
+				const el = e.target && e.target.closest ? e.target.closest( 'a[href*="#doorman-chat"], .doorman-ai-open' ) : null;
+				if ( ! el || this.contains( el ) ) {
+					return;
+				}
+				if ( el.tagName === 'A' ) {
+					const url = new URL( el.href, location.href );
+					if ( url.hash !== '#doorman-chat' || url.origin + url.pathname !== location.origin + location.pathname ) {
+						return; // A link to another page: let it go there; the hash opens the chat on arrival.
+					}
+				}
+				e.preventDefault();
+				toggle( true );
+			}, true );
+			if ( location.hash === '#doorman-chat' ) {
+				toggle( true );
 			}
 		}
 

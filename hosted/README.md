@@ -1,6 +1,6 @@
-# DooRMaN.ai hosted
+# Doorman.ai hosted
 
-DooRMaN.ai for sites that can't run a WordPress plugin, such as Wix. It runs the same assistant as
+Doorman.ai for sites that can't run a WordPress plugin, such as Wix. It runs the same assistant as
 the plugin (chat widget, Grok Voice widget and the Personal Agent Protocol endpoint) as one service
 on Vercel, and the site loads the widget with one line of script.
 

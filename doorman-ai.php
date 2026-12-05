@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name:       DooRMaN.ai
+ * Plugin Name:       Doorman.ai
  * Description:       A chat and voice assistant for your visitors, and a Personal Agent Protocol endpoint for their AI agents. Install, paste an API key, done.
- * Version:           0.3.1
+ * Version:           0.3.3
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            Arnaud Budkiewicz and contributors
@@ -15,14 +15,14 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'DOORMAN_AI_VERSION', '0.3.1' );
+define( 'DOORMAN_AI_VERSION', '0.3.3' );
 define( 'DOORMAN_AI_FILE', __FILE__ );
 
 if ( PHP_VERSION_ID < 80100 ) {
 	add_action(
 		'admin_notices',
 		static function () {
-			echo '<div class="notice notice-error"><p>' . esc_html__( 'DooRMaN.ai needs PHP 8.1 or later.', 'doorman-ai' ) . '</p></div>';
+			echo '<div class="notice notice-error"><p>' . esc_html__( 'Doorman.ai needs PHP 8.1 or later.', 'doorman-ai' ) . '</p></div>';
 		}
 	);
 	return;

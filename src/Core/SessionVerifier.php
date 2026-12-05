@@ -229,7 +229,7 @@ final class SessionVerifier {
 			$rows = $this->db->all( "SELECT sub, agent_id, ended FROM {$table} WHERE skey = ?", array( $skey ) );
 			if ( ! $rows ) {
 				// Neither our insert nor a concurrent one is there, so the database refused the write.
-				throw PapError::serverError( 'The site could not start the Session because a DooRMaN.ai database table needed repair. It has been repaired, so try again.' );
+				throw PapError::serverError( 'The site could not start the Session because a Doorman.ai database table needed repair. It has been repaired, so try again.' );
 			}
 		}
 		$row = $rows[0];

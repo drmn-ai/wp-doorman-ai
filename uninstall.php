@@ -1,6 +1,6 @@
 <?php
 /**
- * Removes DooRMaN.ai's tables and settings when the plugin is deleted.
+ * Removes Doorman.ai's tables and settings when the plugin is deleted.
  *
  * @package DoormanAi
  */

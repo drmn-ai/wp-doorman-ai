@@ -1,12 +1,12 @@
 # Discovery on hosted site builders (draft, not published)
 
-Status: private draft for DooRMaN.ai. Not sent to the Personal Agent Protocol project.
+Status: private draft for Doorman.ai. Not sent to the Personal Agent Protocol project.
 
 ## The problem
 
 A Personal Agent finds a Company's agent at `https://{domain}/.well-known/poppy.json`. Hosted site
 builders such as Wix, Squarespace and Webflow serve every path on the site's domain themselves, so
-a site's owner can't put a file at that path, and a provider like DooRMaN.ai can't answer it.
+a site's owner can't put a file at that path, and a provider like Doorman.ai can't answer it.
 
 ## What works today
 

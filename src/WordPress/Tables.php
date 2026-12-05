@@ -1,6 +1,6 @@
 <?php
 /**
- * Checks and repairs DooRMaN.ai's database tables.
+ * Checks and repairs Doorman.ai's database tables.
  *
  * A table can go missing or keep an old layout, for example when two page loads moved Open
  * Concierge's tables at the same moment (fixed in 0.2.1). Repair creates what is missing, drops a
@@ -76,13 +76,13 @@ final class Tables {
 		if ( $notes ) {
 			update_option( self::REPORT_OPTION, array( 'time' => time(), 'notes' => $notes ), false );
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'DooRMaN.ai: ' . implode( ' ', $notes ) );
+			error_log( 'Doorman.ai: ' . implode( ' ', $notes ) );
 		}
 		if ( $left ) {
 			$error = $errors ? implode( ' | ', array_unique( $errors ) ) : (string) $wpdb->last_error;
 			update_option( self::ERROR_OPTION, array( 'time' => time(), 'error' => $error ), false );
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'DooRMaN.ai: could not repair tables ' . implode( ', ', array_keys( $left ) ) . ': ' . $error );
+			error_log( 'Doorman.ai: could not repair tables ' . implode( ', ', array_keys( $left ) ) . ': ' . $error );
 			return false;
 		}
 		delete_option( self::ERROR_OPTION );

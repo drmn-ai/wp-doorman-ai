@@ -92,7 +92,7 @@ export async function safeGet(url: string, maxBytes = 262144, timeoutMs = 10000,
 		const response = await fetch(parsed, {
 			redirect: 'manual',
 			signal: AbortSignal.timeout(timeoutMs),
-			headers: { Accept: accept, 'User-Agent': 'DooRMaN.ai (+https://drmn.ai)' },
+			headers: { Accept: accept, 'User-Agent': 'Doorman.ai (+https://drmn.ai)' },
 		});
 		const body = await readLimited(response, maxBytes);
 		if (body === null) {
