@@ -24,6 +24,20 @@ final class Plugin {
 
 	public const OPTION     = 'doorman_ai_settings';
 	public const NAMESPACE  = 'doorman-ai/v1';
+
+	/**
+	 * Screen positions the chat button can use. Anything else is bottom-right.
+	 *
+	 * @var array<int,string>
+	 */
+	public const WIDGET_POSITIONS = array(
+		'bottom-right',
+		'bottom-left',
+		'bottom-center',
+		'middle-right',
+		'middle-left',
+	);
+
 	public const DB_VERSION_OPTION = 'doorman_ai_db_version';
 	// 2: repairs tables that a concurrent move from Open Concierge dropped or left in an old layout (0.2.1).
 	// 4: sign-in tables for Personal Agents (0.3.0).
@@ -91,12 +105,19 @@ final class Plugin {
 			'description'    => '',
 			'no_person'      => '',
 			'color'          => '#1f2937',
+			'widget_position' => 'bottom-right',
 			'daily_replies'  => 500,
 			'daily_voice'    => 40,
 			'voice_minutes'  => 5,
 			'max_reply_tokens' => 1500,
 			'blocked_agents' => '',
 		);
+	}
+
+	/** An empty or unknown value is the bottom-right corner. */
+	public static function widgetPosition( string $value ): string {
+		$value = strtolower( trim( $value ) );
+		return in_array( $value, self::WIDGET_POSITIONS, true ) ? $value : 'bottom-right';
 	}
 
 	/** @return mixed */

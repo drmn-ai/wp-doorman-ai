@@ -31,16 +31,20 @@ final class Widget {
 
 		$name     = trim( (string) $this->plugin->setting( 'assistant_name' ) );
 		$greeting = trim( (string) $this->plugin->setting( 'greeting' ) );
+		// The saved place, unless a theme moves it on this page. Unknown values stay bottom-right.
+		$position = Plugin::widgetPosition( (string) $this->plugin->setting( 'widget_position' ) );
+		$position = Plugin::widgetPosition( (string) apply_filters( 'doorman_ai_widget_position', $position ) );
 		wp_add_inline_script(
 			'doorman-ai-widget',
 			'window.DoormanAi = ' . wp_json_encode(
 				array(
-					'rest'    => esc_url_raw( rest_url( Plugin::NAMESPACE . '/' ) ),
-					'worklet' => $base . 'mic-worklet.js?ver=' . DOORMAN_AI_VERSION,
-					'chat'    => $chat,
-					'voice'   => $voice,
-					'color'   => sanitize_hex_color( (string) $this->plugin->setting( 'color' ) ) ?: '#1f2937',
-					'text'    => array(
+					'rest'     => esc_url_raw( rest_url( Plugin::NAMESPACE . '/' ) ),
+					'worklet'  => $base . 'mic-worklet.js?ver=' . DOORMAN_AI_VERSION,
+					'chat'     => $chat,
+					'voice'    => $voice,
+					'position' => $position,
+					'color'    => sanitize_hex_color( (string) $this->plugin->setting( 'color' ) ) ?: '#1f2937',
+					'text'     => array(
 						/* translators: %s: site name */
 						'title'      => '' !== $name ? $name : sprintf( __( '%s assistant', 'doorman-ai' ), $this->plugin->siteName() ),
 						'subtitle'   => __( 'AI assistant. Answers may contain mistakes.', 'doorman-ai' ),
