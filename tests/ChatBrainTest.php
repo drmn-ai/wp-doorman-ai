@@ -75,6 +75,15 @@ check( 'A long answer that stops …' === $brain( $http, array( 'max_reply_token
 $http = new FakeProvider( array( $ok( '', 'length' ) ) );
 check( '' === $brain( $http, array( 'max_reply_tokens' => 10 ) )->reply( $ask, array() ), 'a reply with nothing left after the cap is empty, so the site\'s fallback line is used' );
 
+$http = new FakeProvider( array( array( 'status' => 200, 'body' => '{"choices":[]}' ) ) );
+try {
+	$brain( $http, array() )->reply( $ask, array() );
+	$kind = '';
+} catch ( \DoormanAi\Core\ProviderError $e ) {
+	$kind = $e->kind();
+}
+check( 'request' === $kind, 'an answer with no text, not cut by the cap, is a provider failure' );
+
 // The validator's test messages.
 check( Conversations::isTestMessage( 'Validator test message. Please ignore.' ), 'the validator\'s test message is recognised' );
 check( Conversations::isTestMessage( 'Validator test message, changed. Please ignore.' ), 'its edited test message is recognised' );

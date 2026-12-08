@@ -333,6 +333,7 @@ final class Plugin {
 		if ( ! wp_next_scheduled( 'doorman_ai_tidy' ) ) {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'doorman_ai_tidy' );
 		}
+		self::instance()->health()->resume(); // Deactivating cleared the hourly check; an outage still needs it.
 		set_transient( 'doorman_ai_activated', 1, 60 );
 	}
 

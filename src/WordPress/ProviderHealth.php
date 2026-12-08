@@ -149,7 +149,7 @@ final class ProviderHealth {
 		$state['broken'] = false;
 		$state['caps']   = array();
 		$this->save( $state );
-		$this->releaseMail(); // A new problem later gets its email right away.
+		$this->releaseMail(); // A new credit, key or model problem later gets its email right away.
 		if ( ! $was['broken'] ) {
 			return; // A passing failure that never reached the threshold.
 		}
@@ -211,6 +211,13 @@ final class ProviderHealth {
 		}
 		set_transient( 'doorman_ai_provider_check', $result, 10 * MINUTE_IN_SECONDS );
 		return $result;
+	}
+
+	/** Restores the hourly check if the plugin comes back during an outage. */
+	public function resume(): void {
+		if ( $this->broken() ) {
+			$this->scheduleProbe();
+		}
 	}
 
 	/** The hourly check while broken. */
@@ -281,10 +288,23 @@ final class ProviderHealth {
 		return $since > 0 && (string) $since === (string) $raw;
 	}
 
+	/**
+	 * Adds an option only if it isn't there yet. One INSERT IGNORE statement, so of two requests at
+	 * the same moment only one sees a row added (add_option() would update the other's row).
+	 */
+	private static function insertOnce( string $name, string $value ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$won = 1 === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value ) );
+		wp_cache_delete( $name, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		return $won;
+	}
+
 	/** Takes the right to send the "answering again" email for the outage that began at $since; only one sender wins. */
 	private function claimUp( int $since ): bool {
 		global $wpdb;
-		if ( add_option( self::UP_CLAIM, (string) $since, '', false ) ) {
+		if ( self::insertOnce( self::UP_CLAIM, (string) $since ) ) {
 			return true;
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -301,7 +321,7 @@ final class ProviderHealth {
 	private function claimMail( string $kind, int $now ): bool {
 		global $wpdb;
 		$name = self::MAIL_CLAIM . $kind;
-		if ( add_option( $name, (string) $now, '', false ) ) {
+		if ( self::insertOnce( $name, (string) $now ) ) {
 			return true;
 		}
 		wp_cache_delete( $name, 'options' );
@@ -315,8 +335,13 @@ final class ProviderHealth {
 		return $won;
 	}
 
+	/**
+	 * Lets the next credit, key or model problem email at once: those last until someone fixes
+	 * them, so a new one is news. Rate limits, server errors and the like can come and go, so
+	 * they keep their six-hour limit across recoveries.
+	 */
 	private function releaseMail(): void {
-		foreach ( array( 'credit', 'key', 'model', 'rate', 'server', 'unreachable', 'request' ) as $kind ) {
+		foreach ( ProviderError::LASTING as $kind ) {
 			delete_option( self::MAIL_CLAIM . $kind );
 		}
 	}

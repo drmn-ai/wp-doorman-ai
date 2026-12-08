@@ -55,6 +55,10 @@ final class ChatBrain implements Brain {
 		$choice = json_decode( $response['body'], true )['choices'][0] ?? array();
 		$text   = $choice['message']['content'] ?? '';
 		$text   = is_string( $text ) ? trim( $text ) : '';
+		if ( '' === $text && 'length' !== ( $choice['finish_reason'] ?? '' ) ) {
+			// No text and not because of the length cap: the provider answered with nothing.
+			throw new ProviderError( 200, (string) $response['body'], (string) parse_url( $url, PHP_URL_HOST ) );
+		}
 		if ( '' !== $text && 'length' === ( $choice['finish_reason'] ?? '' ) ) {
 			$text .= ' …'; // Cut off at the length cap; show that it was.
 		}
