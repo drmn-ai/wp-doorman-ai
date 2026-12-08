@@ -22,10 +22,13 @@ final class ProviderHealth {
 	public const PROBE_HOOK = 'doorman_ai_provider_probe';
 	public const MAIL_CLAIM = 'doorman_ai_alert_mail_';
 	public const DISMISSED  = 'doorman_ai_alert_dismissed';
-	/** When the outage that began at this time was emailed. Kept apart from the state so marking it can't undo a recovery. */
-	public const NOTIFIED = 'doorman_ai_alert_notified';
-	/** Who sends the "answering again" email for the outage that began at this time. */
-	public const UP_CLAIM = 'doorman_ai_alert_mail_up';
+	/**
+	 * One option per outage, named after the time it began: that its down email went out (kept
+	 * apart from the state, so noting it can't undo a recovery), and who sends its "answering
+	 * again" email. Each outage has its own, so a late note about an old outage can't touch a new one.
+	 */
+	public const NOTED   = 'doorman_ai_alert_mail_noted_';
+	public const UP_CLAIM = 'doorman_ai_alert_mail_up_';
 
 	/** Passing failures (rate limits, 5xx, timeouts) count as broken after this many in a row. */
 	public const STREAK = 3;
@@ -83,11 +86,10 @@ final class ProviderHealth {
 		}
 		// A missing model or a refused request is one capability's problem (chat or voice); keep
 		// every capability that has one open, so one working again doesn't hide the other.
+		// Other kinds of problem come and go on top of these without clearing them.
+		$state['caps'] = $state['broken'] || $state['streak'] > 1 ? $state['caps'] : array();
 		if ( in_array( $kind, self::SCOPED, true ) ) {
-			$state['caps'] = ( $state['broken'] || $state['streak'] > 1 ) && in_array( $state['kind'], self::SCOPED, true ) ? $state['caps'] : array();
 			$state['caps'] = array_values( array_unique( array_merge( $state['caps'], array( self::capability( $channel ) ) ) ) );
-		} else {
-			$state['caps'] = array();
 		}
 		$state['kind']   = $kind;
 		$state['status'] = $error->httpStatus();
@@ -98,6 +100,7 @@ final class ProviderHealth {
 			$state['broken']   = true;
 			$state['since']    = $now;
 			$opened            = true;
+			$this->forgetOutages();
 		}
 		$this->save( $state );
 		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now );
@@ -131,7 +134,7 @@ final class ProviderHealth {
 		if ( ! $state['broken'] && 0 === $state['streak'] ) {
 			return;
 		}
-		if ( $state['broken'] && in_array( $state['kind'], self::SCOPED, true ) ) {
+		if ( $state['broken'] && $state['caps'] ) {
 			// A voice call working says nothing about a chat model that doesn't exist, and the other way round.
 			$cap = self::capability( $channel );
 			if ( ! in_array( $cap, $state['caps'], true ) ) {
@@ -183,6 +186,10 @@ final class ProviderHealth {
 			// With no key the brain answers a canned line without asking anyone, which proves nothing.
 			return array( false, __( 'No API key is set. Add one under AI provider.', 'doorman-ai' ) );
 		}
+		$state = $this->state();
+		if ( $state['broken'] && in_array( 'voice', $state['caps'], true ) && $this->plugin->voiceReady() ) {
+			$this->voiceToken(); // Voice failed on its own, so ask voice too, whatever chat answers.
+		}
 		try {
 			$answer = $this->plugin->chatBrain()->reply( array( array( 'role' => 'user', 'content' => 'Reply with the single word: ready' ) ), array( 'channel' => 'web' ) );
 			if ( '' === trim( $answer ) ) {
@@ -191,11 +198,7 @@ final class ProviderHealth {
 				return $result;
 			}
 			$this->succeeded( $channel );
-			$state = $this->state();
-			if ( $state['broken'] && in_array( 'voice', $state['caps'], true ) && $this->plugin->voiceReady() ) {
-				$this->voiceToken(); // Voice failed on its own, so ask voice too.
-				$state = $this->state();
-			}
+			$state  = $this->state();
 			$result = array( true, __( 'Connected. The assistant answered a test question.', 'doorman-ai' ) );
 			if ( $state['broken'] ) {
 				/* translators: %s: what went wrong with voice calls */
@@ -267,12 +270,12 @@ final class ProviderHealth {
 
 	/**
 	 * Notes that the outage that began at $since was emailed. False when that outage is already
-	 * over. The note is its own option, written before the state is read again from the database,
-	 * so a recovery saved meanwhile is either seen here or sees the note.
+	 * over. The note is written before the state is read again from the database, so a recovery
+	 * saved meanwhile is either seen here or sees the note.
 	 */
 	private function markNotified( int $since ): bool {
 		global $wpdb;
-		update_option( self::NOTIFIED, (string) $since, false );
+		self::insertOnce( self::NOTED . $since, '1' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$raw   = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) );
 		$state = is_string( $raw ) ? maybe_unserialize( $raw ) : array();
@@ -284,8 +287,7 @@ final class ProviderHealth {
 	private function notified( int $since ): bool {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$raw = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::NOTIFIED ) );
-		return $since > 0 && (string) $since === (string) $raw;
+		return $since > 0 && null !== $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::NOTED . $since ) );
 	}
 
 	/**
@@ -303,14 +305,14 @@ final class ProviderHealth {
 
 	/** Takes the right to send the "answering again" email for the outage that began at $since; only one sender wins. */
 	private function claimUp( int $since ): bool {
+		return self::insertOnce( self::UP_CLAIM . $since, '1' );
+	}
+
+	/** Drops the notes of earlier outages when a new one begins. */
+	private function forgetOutages(): void {
 		global $wpdb;
-		if ( self::insertOnce( self::UP_CLAIM, (string) $since ) ) {
-			return true;
-		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value <> %s", (string) $since, self::UP_CLAIM, (string) $since ) );
-		wp_cache_delete( self::UP_CLAIM, 'options' );
-		return $won;
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( self::NOTED ) . '%', $wpdb->esc_like( self::UP_CLAIM ) . '%' ) );
 	}
 
 	/**
