@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * The Company's OAuth authorization server for Personal Agents (spec section 4): client assertions,
  * the token, revocation, and device authorization endpoints, the codes the sign-in pages hand out,

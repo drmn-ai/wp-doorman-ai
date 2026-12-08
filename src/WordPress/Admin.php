@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\WordPress;
 
+defined( 'ABSPATH' ) || exit;
+
 final class Admin {
 
 	private const PAGE = 'doorman-ai';
@@ -39,6 +41,8 @@ final class Admin {
 				'type'              => 'array',
 				'sanitize_callback' => array( $this, 'sanitize' ),
 				'default'           => array(),
+				'capability'        => 'manage_options',
+				'show_in_rest'      => false,
 			)
 		);
 		// Straight to the settings page after activation, so the key is the next click.

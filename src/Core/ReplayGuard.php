@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Accepts each Session JWT `jti` once (spec 5.2), and each client assertion `jti` once (spec 4.1),
  * and tells a replay apart from a database that can't record it. A replay is the agent's mistake;

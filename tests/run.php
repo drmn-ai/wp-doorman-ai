@@ -5,6 +5,11 @@
 
 declare(strict_types=1);
 
+// The plugin files refuse to load unless WordPress defined this. The unit tests have no WordPress.
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', dirname( __DIR__ ) . '/' );
+}
+
 require dirname( __DIR__ ) . '/src/autoload.php';
 
 $failures = 0;

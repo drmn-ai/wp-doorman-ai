@@ -26,7 +26,11 @@ You need:
 
 ## 1. Get the plugin zip
 
-Doorman.ai isn't on WordPress.org yet, so you install it from a zip file. The zip must contain a single folder named `doorman-ai`, with `doorman-ai.php` inside it. Don't rename that folder: WordPress uses it to recognize the plugin when you update it later.
+Doorman.ai isn't on WordPress.org. Download the current release:
+
+https://github.com/drmn-ai/wp-doorman-ai/releases/latest/download/doorman-ai.zip
+
+The zip contains a single folder named `doorman-ai`, with `doorman-ai.php` inside it. Don't rename that folder: WordPress uses it to recognize the plugin when you update it later.
 
 ## 2. Install and activate
 

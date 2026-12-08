@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\WordPress;
 
+defined( 'ABSPATH' ) || exit;
+
 use DoormanAi\Core\PapError;
 
 final class Rest {
@@ -337,6 +339,9 @@ final class Rest {
 		if ( ! $this->plugin->voiceReady() ) {
 			return $this->fail( 404, 'Voice is turned off.' );
 		}
+		if ( ! $this->sameSite( $request ) ) {
+			return $this->fail( 403, 'This endpoint is for this website\'s own widget.' );
+		}
 		if ( ! $this->plugin->limits()->allow( 'search_' . Limits::visitor(), 40, 10 * MINUTE_IN_SECONDS ) ) {
 			return $this->fail( 429, 'Too many searches.' );
 		}
@@ -344,7 +349,7 @@ final class Rest {
 		return $this->ok( array( 'pages' => '' === $query ? array() : $this->plugin->knowledge()->search( $query, 3 ) ) );
 	}
 
-	/** True when the request comes from a page on this site. Browsers send Origin on cross-site POSTs. */
+	/** True when the request comes from a page on this site. A cross-site fetch sends Origin; a missing Origin is this site. */
 	private function sameSite( \WP_REST_Request $request ): bool {
 		$origin = (string) $request->get_header( 'origin' );
 		return '' === $origin || wp_parse_url( $origin, PHP_URL_HOST ) === wp_parse_url( home_url(), PHP_URL_HOST );

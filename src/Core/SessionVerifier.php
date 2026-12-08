@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Verifies the `Poppy-Session` header (spec 5.2 and 5.3), and the access token of a signed-in request.
  * The Company's identifier is `https://{organization.domain}`, which is also its OAuth issuer.

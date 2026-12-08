@@ -1,6 +1,5 @@
-WordPress - Web publishing software
-
-Copyright 2011-2025 by the contributors
+Doorman.ai for WordPress
+Copyright (C) 2026 Arnaud Budkiewicz
 
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -13,28 +12,16 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
-along with this program; if not, write to the Free Software
-Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-This program incorporates work covered by the following copyright and
-permission notices:
+The plugin code in this repository is licensed under GPL-2.0-or-later.
+Bundled libraries keep their own licenses:
 
-  b2 is (c) 2001, 2002 Michel Valdrighi - Cafelog
+  phpseclib (lib/phpseclib3) — MIT. See lib/phpseclib3/LICENSE.
+  paragonie/constant_time_encoding (lib/ParagonIE/ConstantTime) — MIT.
+  See lib/ParagonIE/ConstantTime/LICENSE.txt.
 
-  Wherever third party code has been used, credit has been given in the code's
-  comments.
-
-  b2 is released under the GPL
-
-and
-
-  WordPress - Web publishing software
-
-  Copyright 2003-2010 by the contributors
-
-  WordPress is released under the GPL
-
-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+The full text of the GNU General Public License version 2 follows.
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
@@ -375,10 +362,3 @@ proprietary programs.  If your program is a subroutine library, you may
 consider it more useful to permit linking proprietary applications with the
 library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
-
-WRITTEN OFFER
-
-The source code for any program binaries or compressed scripts that are
-included with WordPress can be freely obtained at the following URL:
-
-	https://wordpress.org/download/source/

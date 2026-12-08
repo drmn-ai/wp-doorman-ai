@@ -1,5 +1,5 @@
 === Doorman.ai ===
-Contributors: (add your WordPress.org username)
+Contributors: arnaudbudkiewicz
 Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
@@ -21,6 +21,8 @@ Doorman.ai gives your site a concierge desk that is open to people and to their 
 * Account sign-in for AI agents: a customer can connect their agent to their account, and the assistant then answers questions about their own orders (status, items, totals, shipping, and tracking) with WooCommerce. Read-only: agents can't change, cancel, or place orders.
 
 Install, activate, paste an API key.
+
+Copyright (C) 2026 Arnaud Budkiewicz.
 
 == External services ==
 
@@ -61,6 +63,7 @@ Personal agents find the new endpoint through /.well-known/poppy.json on their n
 = 0.3.4 =
 * New setting: Widget position, under Settings → Doorman.ai → On your website. Bottom right is the default. Bottom left, bottom center, middle right, and middle left move the button clear of another chat bubble, such as WhatsApp or live chat. On a narrow screen the middle positions drop to the bottom of that side.
 * Developers can override the position on one page with the doorman_ai_widget_position filter. An empty or unknown value is treated as bottom right.
+* The voice site-search endpoint now accepts requests only from this site's own pages, the same way chat and voice session requests do.
 
 = 0.3.3 =
 * The plugin's name is now written Doorman.ai, in the plugins list, under Settings, and in its notices. Nothing else changes: same folder, settings, tables, and endpoints, so it updates in place.

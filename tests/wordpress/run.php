@@ -83,7 +83,7 @@ function create( string $prefix ): void {
 	}
 }
 
-/** What an Open Concierge 0.1 site holds, as on lenassecrets.com before the switch: rows in every table. */
+/** What an Open Concierge 0.1 site holds before the switch: rows in every table. */
 function seed_legacy( string $prefix ): array {
 	global $wpdb;
 	$now = time();
@@ -126,7 +126,7 @@ for ( $round = 1; $round <= 5; $round++ ) {
 	check( null !== option( 'doorman_ai_migrated' ), "round {$round}: the move is recorded as done" );
 }
 
-// 2. The lenassecrets.com state: moved, version 1 recorded, and the jtis table gone.
+// 2. Moved, version 1 recorded, and the jtis table gone.
 drop_all();
 create( $new );
 seed_legacy( $new );
@@ -170,7 +170,7 @@ set_option( 'doorman_ai_db_version', '1' );
 page_loads( 1 );
 check( healthy() && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ), 'a leftover Open Concierge conversations table is moved into place' );
 
-// 5. The lenassecrets.com state after 0.2.1: all five tables gone, version 2 recorded, and a lock
+// 5. After 0.2.1: all five tables gone, version 2 recorded, and a lock
 // row left by a page load that died mid-repair. The repair must not wait on GET_LOCK or on that row.
 drop_all();
 set_option( 'doorman_ai_migrated', '0.2.0' );
