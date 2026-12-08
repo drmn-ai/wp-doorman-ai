@@ -5,13 +5,13 @@
  * Version:           0.3.4
  * Requires at least: 6.4
  * Requires PHP:      8.1
- * Author:            Arnaud C. Budkiewicz
+ * Author:            Arnaud Budkiewicz
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Update URI:        https://github.com/drmn-ai/wp-doorman-ai/
  * Text Domain:       doorman-ai
  *
- * Copyright (C) 2026 Arnaud C. Budkiewicz
+ * Copyright (C) 2026 Arnaud Budkiewicz
  *
  * @package DoormanAi
  */

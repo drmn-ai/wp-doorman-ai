@@ -22,7 +22,7 @@ Doorman.ai gives your site a concierge desk that is open to people and to their 
 
 Install, activate, paste an API key.
 
-Copyright (C) 2026 Arnaud C. Budkiewicz.
+Copyright (C) 2026 Arnaud Budkiewicz.
 
 == External services ==
 

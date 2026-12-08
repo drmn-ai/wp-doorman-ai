@@ -132,7 +132,7 @@ The API key is an administrator setting. It is not exposed in the REST API. Admi
 
 ## License
 
-Copyright (C) 2026 Arnaud C. Budkiewicz.
+Copyright (C) 2026 Arnaud Budkiewicz.
 
 The plugin is free software, licensed under [GPL-2.0-or-later](https://www.gnu.org/licenses/gpl-2.0.html). See [LICENSE](LICENSE).
 
