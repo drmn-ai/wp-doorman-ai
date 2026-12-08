@@ -229,6 +229,27 @@ check( 3 === count( $sent ) && $health->broken(), 'a new credit outage after a r
 $health->failed( $credit(), 'web' );
 check( 3 === count( $sent ), 'and only once' );
 
+// Two failures that open the outage at the same moment share it, and its one email.
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_cache_flush();
+$sent   = array();
+$opened = false;
+$twin   = function ( $sql ) use ( &$twin, &$opened, $health, $credit ) {
+	if ( ! $opened && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		$opened = true;
+		remove_filter( 'query', $twin );
+		$health->failed( $credit(), 'web' ); // Opens the outage while the other failure is writing.
+	}
+	return $sql;
+};
+add_filter( 'query', $twin );
+$health->failed( $credit(), 'web' );
+remove_filter( 'query', $twin );
+check( $opened && 1 === count( $sent ) && $health->broken(), 'two failures opening the outage at the same moment send one down email' );
+$health->succeeded( 'web' );
+$sent = array();
+
 // A chat failure and a voice failure at the same moment both count: the chat one is recorded
 // while the voice one is writing, and the voice one then writes on top of it, not over it.
 update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
