@@ -49,7 +49,14 @@ final class ProviderHealth {
 	 */
 	public function state(): array {
 		$state = get_option( self::OPTION, array() );
-		$state = is_array( $state ) ? $state : array();
+		return self::normalize( is_array( $state ) ? $state : array() );
+	}
+
+	/**
+	 * @param array<string,mixed> $state
+	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>}
+	 */
+	private static function normalize( array $state ): array {
 		return array(
 			'broken'   => ! empty( $state['broken'] ),
 			'kind'     => (string) ( $state['kind'] ?? '' ),
@@ -75,34 +82,40 @@ final class ProviderHealth {
 	 * @param string $channel `web`, `agent`, `voice`, `test`, or `probe`.
 	 */
 	public function failed( ProviderError $error, string $channel ): void {
-		$now   = time();
-		$state = $this->state();
-		$kind  = $error->kind();
-		$state['streak'] = $state['streak'] + 1;
-		$state['last']   = $now;
-		// Keep what visitors ran into; a test question only fills in when it's a new kind of problem.
-		if ( ! $state['broken'] || $kind !== $state['kind'] || ! in_array( $channel, array( 'test', 'probe' ), true ) ) {
-			$state['channel'] = $channel;
+		$now    = time();
+		$kind   = $error->kind();
+		$opened = false;
+		$state  = $this->change(
+			function ( array $state ) use ( $error, $channel, $now, $kind, &$opened ): array {
+				$state['streak'] = $state['streak'] + 1;
+				$state['last']   = $now;
+				// Keep what visitors ran into; a test question only fills in when it's a new kind of problem.
+				if ( ! $state['broken'] || $kind !== $state['kind'] || ! in_array( $channel, array( 'test', 'probe' ), true ) ) {
+					$state['channel'] = $channel;
+				}
+				// A missing model or a refused request is one capability's problem (chat or voice); keep
+				// every capability that has one open, so one working again doesn't hide the other.
+				// Other kinds of problem come and go on top of these without clearing them.
+				$state['caps'] = $state['broken'] || $state['streak'] > 1 ? $state['caps'] : array();
+				if ( in_array( $kind, self::SCOPED, true ) ) {
+					$state['caps'] = array_values( array_unique( array_merge( $state['caps'], array( self::capability( $channel ) ) ) ) );
+				}
+				$state['kind']   = $kind;
+				$state['status'] = $error->httpStatus();
+				$state['detail'] = $error->detail();
+				$state['host']   = $error->host();
+				$opened          = false;
+				if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $state['streak'] >= self::STREAK ) ) {
+					$state['broken'] = true;
+					$state['since']  = max( $now, $state['since'] + 1 ); // Each outage its own, even one in the same second.
+					$opened          = true;
+				}
+				return $state;
+			}
+		);
+		if ( $opened ) {
+			$this->forgetOutages( $state['since'] );
 		}
-		// A missing model or a refused request is one capability's problem (chat or voice); keep
-		// every capability that has one open, so one working again doesn't hide the other.
-		// Other kinds of problem come and go on top of these without clearing them.
-		$state['caps'] = $state['broken'] || $state['streak'] > 1 ? $state['caps'] : array();
-		if ( in_array( $kind, self::SCOPED, true ) ) {
-			$state['caps'] = array_values( array_unique( array_merge( $state['caps'], array( self::capability( $channel ) ) ) ) );
-		}
-		$state['kind']   = $kind;
-		$state['status'] = $error->httpStatus();
-		$state['detail'] = $error->detail();
-		$state['host']   = $error->host();
-		$opened           = false;
-		if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $state['streak'] >= self::STREAK ) ) {
-			$state['broken']   = true;
-			$state['since']    = max( $now, $state['since'] + 1 ); // Each outage its own, even one in the same second.
-			$opened            = true;
-			$this->forgetOutages();
-		}
-		$this->save( $state );
 		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now, (int) $state['since'] );
 
 		if ( $state['broken'] ) {
@@ -134,24 +147,37 @@ final class ProviderHealth {
 		if ( ! $state['broken'] && 0 === $state['streak'] ) {
 			return;
 		}
-		if ( $state['broken'] && $state['caps'] ) {
-			// A voice call working says nothing about a chat model that doesn't exist, and the other way round.
-			$cap = self::capability( $channel );
-			if ( ! in_array( $cap, $state['caps'], true ) ) {
-				return;
+		$was     = null;
+		$cleared = false;
+		$this->change(
+			function ( array $state ) use ( $channel, &$was, &$cleared ): ?array {
+				$was     = $state;
+				$cleared = false;
+				if ( ! $state['broken'] && 0 === $state['streak'] ) {
+					return null;
+				}
+				if ( $state['broken'] && $state['caps'] ) {
+					// A voice call working says nothing about a chat model that doesn't exist, and the other way round.
+					$cap = self::capability( $channel );
+					if ( ! in_array( $cap, $state['caps'], true ) ) {
+						return null;
+					}
+					$state['caps'] = array_values( array_diff( $state['caps'], array( $cap ) ) );
+					if ( $state['caps'] ) {
+						$state['channel'] = 'text' === $state['caps'][0] ? 'web' : 'voice';
+						return $state;
+					}
+				}
+				$state['streak'] = 0;
+				$state['broken'] = false;
+				$state['caps']   = array();
+				$cleared         = true;
+				return $state;
 			}
-			$state['caps'] = array_values( array_diff( $state['caps'], array( $cap ) ) );
-			if ( $state['caps'] ) {
-				$state['channel'] = 'text' === $state['caps'][0] ? 'web' : 'voice';
-				$this->save( $state );
-				return;
-			}
+		);
+		if ( ! $cleared ) {
+			return;
 		}
-		$was = $state;
-		$state['streak'] = 0;
-		$state['broken'] = false;
-		$state['caps']   = array();
-		$this->save( $state );
 		if ( ! $was['broken'] ) {
 			return; // A passing failure that never reached the threshold.
 		}
@@ -262,9 +288,46 @@ final class ProviderHealth {
 		}
 	}
 
-	/** @param array<string,mixed> $state */
-	private function save( array $state ): void {
-		update_option( self::OPTION, $state, true );
+	/**
+	 * Changes the stored state in one step that no other request can split: reads it fresh, lets
+	 * $change edit it, and writes it only if it is still what was read; otherwise reads it again
+	 * and starts over. So a chat failure and a voice failure at the same moment both count.
+	 *
+	 * @param callable(array):?array $change Returns the new state, or null to leave it as it is.
+	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>} The state as it now stands.
+	 */
+	private function change( callable $change ): array {
+		global $wpdb;
+		for ( $try = 1; ; ++$try ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) );
+			$stored = is_string( $raw ) ? maybe_unserialize( $raw ) : array();
+			$state  = self::normalize( is_array( $stored ) ? $stored : array() );
+			$next   = $change( $state );
+			if ( null === $next ) {
+				return $state;
+			}
+			$value = maybe_serialize( $next );
+			if ( $value === $raw ) {
+				return self::normalize( $next );
+			}
+			if ( null === $raw ) {
+				$won = self::insertOnce( self::OPTION, $value, 'yes' );
+			} else {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", $value, self::OPTION, $raw ) );
+			}
+			if ( ! $won && $try >= 10 ) {
+				update_option( self::OPTION, $next, true ); // Can't get a turn: last write wins, as before.
+				$won = true;
+			}
+			if ( $won ) {
+				wp_cache_delete( self::OPTION, 'options' );
+				wp_cache_delete( 'alloptions', 'options' );
+				wp_cache_delete( 'notoptions', 'options' );
+				return self::normalize( $next );
+			}
+		}
 	}
 
 	/**
@@ -293,10 +356,10 @@ final class ProviderHealth {
 	 * Adds an option only if it isn't there yet. One INSERT IGNORE statement, so of two requests at
 	 * the same moment only one sees a row added (add_option() would update the other's row).
 	 */
-	private static function insertOnce( string $name, string $value ): bool {
+	private static function insertOnce( string $name, string $value, string $autoload = 'no' ): bool {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$won = 1 === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value ) );
+		$won = 1 === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, %s)", $name, $value, $autoload ) );
 		wp_cache_delete( $name, 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 		return $won;
@@ -307,11 +370,11 @@ final class ProviderHealth {
 		return self::insertOnce( self::UP_CLAIM . $since, '1' );
 	}
 
-	/** Drops the notes of earlier outages when a new one begins. */
-	private function forgetOutages(): void {
+	/** Drops the notes of earlier outages when the one that began at $since opens, and keeps its own. */
+	private function forgetOutages( int $since ): void {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( self::NOTED ) . '%', $wpdb->esc_like( self::UP_CLAIM ) . '%' ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE ( option_name LIKE %s OR option_name LIKE %s ) AND option_name NOT IN ( %s, %s )", $wpdb->esc_like( self::NOTED ) . '%', $wpdb->esc_like( self::UP_CLAIM ) . '%', self::NOTED . $since, self::UP_CLAIM . $since ) );
 	}
 
 	/**

@@ -200,8 +200,8 @@ check( healthy() && '4' === option( 'doorman_ai_db_version' ), 'a 0.2.2 site get
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ) && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}events`" ), 'its conversations are kept' );
 check( array() === (array) $wpdb->get_col( "SHOW TABLES LIKE '{$new}%\\_old\\_%'" ), 'no table is set aside' );
 
-// A failure that was already under way when the provider answered again sends no second email
-// about the same outage; a new outage of a lasting kind after a real recovery is emailed at once.
+// One outage sends one down email, even when a recovery came between its failures; a new outage
+// of a lasting kind after a real recovery is emailed at once.
 $saved_health = get_option( ProviderHealth::OPTION, null );
 $saved_log    = get_option( ProviderHealth::LOG_OPTION, null );
 $saved_set    = get_option( Plugin::OPTION, array() );
@@ -222,12 +222,36 @@ $in_flight = get_option( ProviderHealth::OPTION );  // Visitor B's request read 
 $health->succeeded( 'web' );                        // ...then someone else got an answer...
 update_option( ProviderHealth::OPTION, $in_flight ); // ...and B's failure is recorded on what it read.
 $health->failed( $credit(), 'web' );
-check( 2 === count( $sent ), 'a failure already under way when the provider answers again sends no second down email' );
+check( 2 === count( $sent ), 'a failure recorded on an outage that already emailed sends no second down email, even after a recovery came between' );
 $health->succeeded( 'web' );
 $health->failed( $credit(), 'web' );
 check( 3 === count( $sent ) && $health->broken(), 'a new credit outage after a recovery is emailed at once' );
 $health->failed( $credit(), 'web' );
 check( 3 === count( $sent ), 'and only once' );
+
+// A chat failure and a voice failure at the same moment both count: the chat one is recorded
+// while the voice one is writing, and the voice one then writes on top of it, not over it.
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+$model = fn() => new ProviderError( 404, 'The model does not exist', 'api.x.ai' );
+$fired = false;
+$cut   = function ( $sql ) use ( &$cut, &$fired, $health, $model ) {
+	if ( ! $fired && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		$fired = true;
+		remove_filter( 'query', $cut );
+		$health->failed( $model(), 'web' );
+	}
+	return $sql;
+};
+add_filter( 'query', $cut );
+$health->failed( $model(), 'voice' );
+remove_filter( 'query', $cut );
+$caps = $health->state()['caps'];
+sort( $caps );
+check( $fired && array( 'text', 'voice' ) === $caps, 'chat and voice failing at the same moment both stay open' );
+$health->succeeded( 'web' );
+check( $health->broken(), 'chat answering again does not end the outage while voice still fails' );
+$health->succeeded( 'voice' );
+check( ! $health->broken(), 'it ends once voice answers too' );
 remove_filter( 'pre_wp_mail', $catch, 10 );
 update_option( Plugin::OPTION, $saved_set );
 foreach ( array( ProviderHealth::OPTION => $saved_health, ProviderHealth::LOG_OPTION => $saved_log ) as $name => $value ) {
