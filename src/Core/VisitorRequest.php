@@ -23,15 +23,18 @@ final class VisitorRequest {
 
 	/**
 	 * Splits a reply into the text for the visitor and the request, if it holds a valid one.
-	 * Any request line is removed from the text, valid or not.
+	 * Any request line is removed from the text, valid or not. `marker` says whether there was one,
+	 * so a reply that promised to pass on a request it couldn't read can be corrected.
 	 *
-	 * @return array{text:string,request:?array<string,string>}
+	 * @return array{text:string,request:?array<string,string>,marker:bool}
 	 */
 	public static function extract( string $reply ): array {
 		$request = null;
+		$marker  = false;
 		$text    = preg_replace_callback(
 			'/\[\[\s*request\s*:(.*?)\]\]/is',
-			static function ( array $m ) use ( &$request ): string {
+			static function ( array $m ) use ( &$request, &$marker ): string {
+				$marker = true;
 				if ( null === $request ) {
 					$request = self::clean( json_decode( trim( $m[1] ), true ) );
 				}
@@ -42,6 +45,7 @@ final class VisitorRequest {
 		return array(
 			'text'    => trim( (string) $text ),
 			'request' => $request,
+			'marker'  => $marker,
 		);
 	}
 

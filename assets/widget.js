@@ -143,8 +143,11 @@ form svg { width: 18px; height: 18px; }
 				if ( el.tagName === 'A' ) {
 					const url = new URL( el.href, location.href );
 					question = fromHash( url.hash );
-					if ( null === question || url.origin + url.pathname !== location.origin + location.pathname ) {
+					if ( url.origin + url.pathname !== location.origin + location.pathname ) {
 						return; // A link to another page: let it go there; the hash opens the chat on arrival.
+					}
+					if ( null === question && ! el.classList.contains( 'doorman-ai-open' ) ) {
+						return;
 					}
 				}
 				e.preventDefault();

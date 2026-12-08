@@ -29,3 +29,4 @@ check( ! str_contains( $brain->system( array( 'channel' => 'voice' ) ), '[[reque
 check( ! str_contains( $brain->system( array( 'channel' => 'agent' ) ), '[[request:' ), 'personal agents are not' );
 $off = new ChatBrain( new FakeProvider( array() ), new NoKnowledge(), array() );
 check( ! str_contains( $off->system( array( 'channel' => 'web' ) ), '[[request:' ), 'with requests off, nothing changes' );
+check( VisitorRequest::extract( 'Done. [[request: {broken json]]' )['marker'] && ! VisitorRequest::extract( 'No request here.' )['marker'], 'a request line that could not be read is still noticed' );

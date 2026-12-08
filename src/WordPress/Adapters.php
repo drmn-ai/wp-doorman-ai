@@ -208,14 +208,15 @@ final class BudgetedBrain implements Brain {
 	public function __construct( private Brain $inner, private Limits $limits, private int $daily ) {}
 
 	public function reply( array $messages, array $context ): string {
-		if ( ! $this->limits->allow( 'replies_' . gmdate( 'Ymd' ), $this->daily, DAY_IN_SECONDS ) ) {
+		$bucket = 'replies_' . gmdate( 'Ymd' );
+		if ( ! $this->limits->allow( $bucket, $this->daily, DAY_IN_SECONDS ) ) {
 			return __( 'The assistant has answered as many questions as it can today. Please try again tomorrow, or use the contact page.', 'doorman-ai' );
 		}
 		try {
 			return $this->inner->reply( $messages, $context );
 		} catch ( \DoormanAi\Core\ProviderError $e ) {
 			// No reply was written, so it doesn't count toward today's limit.
-			$this->limits->giveBack( 'replies_' . gmdate( 'Ymd' ), DAY_IN_SECONDS );
+			$this->limits->giveBack( $bucket, DAY_IN_SECONDS );
 			throw $e;
 		}
 	}

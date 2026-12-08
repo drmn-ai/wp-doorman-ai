@@ -27,3 +27,4 @@ try {
 	check( 402 === $e->httpStatus() && 'credit' === $e->kind() && 'api.x.ai' === $e->host(), 'a 402 throws a ProviderError naming the host and the kind' );
 	check( ! str_contains( $e->detail(), "\n" ) && str_contains( $e->detail(), 'no credits left' ), 'the provider\'s words are kept on one line' );
 }
+check( 'model' === ProviderError::classify( 400, 'The model grok-4.7 does not exist or your team does not have access to it.' ), 'a dotted model name is still a missing model' );

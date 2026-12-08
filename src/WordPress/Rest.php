@@ -269,6 +269,9 @@ final class Rest {
 			} elseif ( '' === $reply ) {
 				$reply = __( 'Thanks, I\'ve passed your request on. You\'ll hear back directly.', 'doorman-ai' );
 			}
+		} elseif ( $split['marker'] && $this->plugin->setting( 'requests_enabled' ) ) {
+			// The assistant wrote a request it got wrong, so whatever it told the visitor isn't true.
+			$reply = __( 'Sorry, I couldn\'t pass that on yet. Please send your name and an email address or phone number where the site can reach you.', 'doorman-ai' );
 		}
 		if ( '' === $reply ) {
 			// The widget shows this but leaves it out of the conversation it sends back.

@@ -55,7 +55,7 @@ final class ProviderError extends \RuntimeException {
 		if ( 401 === $status || 403 === $status ) {
 			return 'key';
 		}
-		if ( 404 === $status || ( in_array( $status, array( 400, 422 ), true ) && preg_match( '/\bmodel\b[^.]{0,60}\b(not found|does not exist|doesn\'t exist|unknown|invalid|not available|not supported|deprecated|retired)|\b(unknown|invalid|no such) model\b/', $body ) ) ) {
+		if ( 404 === $status || ( in_array( $status, array( 400, 422 ), true ) && preg_match( '/\bmodel\b[^\n]{0,80}?\b(not found|does not exist|doesn\'t exist|unknown|invalid|not available|not supported|deprecated|retired)|\b(unknown|invalid|no such) model\b/', $body ) ) ) {
 			return 'model';
 		}
 		if ( 429 === $status ) {

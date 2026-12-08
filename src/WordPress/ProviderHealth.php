@@ -20,6 +20,7 @@ final class ProviderHealth {
 	public const OPTION     = 'doorman_ai_provider_health';
 	public const LOG_OPTION = 'doorman_ai_provider_alerts';
 	public const PROBE_HOOK = 'doorman_ai_provider_probe';
+	public const MAIL_CLAIM = 'doorman_ai_alert_mail_';
 	public const DISMISSED  = 'doorman_ai_alert_dismissed';
 
 	/** Passing failures (rate limits, 5xx, timeouts) count as broken after this many in a row. */
@@ -35,7 +36,7 @@ final class ProviderHealth {
 	// ---------------------------------------------------------------- state
 
 	/**
-	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,mailed:array<string,int>,notified:bool}
+	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,notified:bool}
 	 */
 	public function state(): array {
 		$state = get_option( self::OPTION, array() );
@@ -50,7 +51,6 @@ final class ProviderHealth {
 			'since'    => (int) ( $state['since'] ?? 0 ),
 			'last'     => (int) ( $state['last'] ?? 0 ),
 			'streak'   => (int) ( $state['streak'] ?? 0 ),
-			'mailed'   => array_map( 'intval', (array) ( $state['mailed'] ?? array() ) ),
 			'notified' => ! empty( $state['notified'] ),
 		);
 	}
@@ -86,12 +86,8 @@ final class ProviderHealth {
 			$state['notified'] = false;
 			$opened            = true;
 		}
-		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' )
-			&& $now - (int) ( $state['mailed'][ $kind ] ?? 0 ) >= self::MAIL_EVERY;
-		if ( $send ) {
-			$state['mailed'][ $kind ] = $now; // Claimed before sending, so concurrent failures don't all send.
-		}
 		$this->save( $state );
+		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now );
 
 		if ( $opened ) {
 			$this->scheduleProbe();
@@ -103,8 +99,9 @@ final class ProviderHealth {
 					function () use ( $entry, $state ): void {
 						$entry['mailed'] = $this->mailDown( $state ) ? '1' : '0';
 						$this->log( $entry );
-						if ( '1' === $entry['mailed'] ) {
-							$this->markNotified();
+						if ( '1' === $entry['mailed'] && ! $this->markNotified( (int) $state['since'] ) ) {
+							// It answered again while this email was going out: say so too.
+							$this->mailUp( $state );
 						}
 					}
 				);
@@ -121,11 +118,14 @@ final class ProviderHealth {
 		if ( ! $state['broken'] && 0 === $state['streak'] ) {
 			return;
 		}
+		if ( $state['broken'] && ! self::covers( $channel, $state ) ) {
+			return; // A voice call working says nothing about a chat model that doesn't exist, and the other way round.
+		}
 		$was = $state;
 		$state['streak'] = 0;
 		$state['broken'] = false;
-		$state['mailed'] = array(); // A new problem later gets its email right away.
 		$this->save( $state );
+		$this->releaseMail(); // A new problem later gets its email right away.
 		if ( ! $was['broken'] ) {
 			return; // A passing failure that never reached the threshold.
 		}
@@ -153,10 +153,19 @@ final class ProviderHealth {
 	 * @return array{0:bool,1:string}
 	 */
 	public function check( string $channel = 'test' ): array {
+		if ( '' === (string) $this->plugin->setting( 'api_key' ) ) {
+			// With no key the brain answers a canned line without asking anyone, which proves nothing.
+			return array( false, __( 'No API key is set. Add one under AI provider.', 'doorman-ai' ) );
+		}
 		try {
 			$this->plugin->chatBrain()->reply( array( array( 'role' => 'user', 'content' => 'Reply with the single word: ready' ) ), array( 'channel' => 'web' ) );
 			$this->succeeded( $channel );
 			$result = array( true, __( 'Connected. The assistant answered a test question.', 'doorman-ai' ) );
+			$state  = $this->state();
+			if ( $state['broken'] ) {
+				/* translators: %s: what went wrong with voice calls */
+				$result = array( false, sprintf( __( 'Chat answers, but voice calls still fail. %s', 'doorman-ai' ), self::describe( $state['kind'], $state['status'], $state['channel'], $state['host'] ) ) );
+			}
 		} catch ( ProviderError $e ) {
 			$this->failed( $e, $channel );
 			/* translators: 1: error message, 2: what to do */
@@ -191,12 +200,56 @@ final class ProviderHealth {
 		update_option( self::OPTION, $state, true );
 	}
 
-	private function markNotified(): void {
+	/** Notes that the outage that began at $since was emailed. False when that outage is already over. */
+	private function markNotified( int $since ): bool {
 		$state = $this->state();
-		if ( $state['broken'] ) {
-			$state['notified'] = true;
-			$this->save( $state );
+		if ( ! $state['broken'] || (int) $state['since'] !== $since ) {
+			return false;
 		}
+		$state['notified'] = true;
+		$this->save( $state );
+		return true;
+	}
+
+	/**
+	 * Takes the right to email about this kind of problem, at most once every MAIL_EVERY. Adding an
+	 * option and the conditional UPDATE are each one statement, so two failing requests at the same
+	 * moment can't both win.
+	 */
+	private function claimMail( string $kind, int $now ): bool {
+		global $wpdb;
+		$name = self::MAIL_CLAIM . $kind;
+		if ( add_option( $name, (string) $now, '', false ) ) {
+			return true;
+		}
+		wp_cache_delete( $name, 'options' );
+		$last = (string) get_option( $name, '0' );
+		if ( $now - (int) $last < self::MAIL_EVERY ) {
+			return false;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", (string) $now, $name, $last ) );
+		wp_cache_delete( $name, 'options' );
+		return $won;
+	}
+
+	private function releaseMail(): void {
+		foreach ( array( 'credit', 'key', 'model', 'rate', 'server', 'unreachable', 'request' ) as $kind ) {
+			delete_option( self::MAIL_CLAIM . $kind );
+		}
+	}
+
+	/**
+	 * Whether a call that worked on $channel shows the outage is over. Credit, keys, rate limits and
+	 * server trouble are the whole account's; a missing model or a refused request is one capability's.
+	 *
+	 * @param array<string,mixed> $state
+	 */
+	private static function covers( string $channel, array $state ): bool {
+		if ( ! in_array( $state['kind'], array( 'model', 'request' ), true ) ) {
+			return true;
+		}
+		return ( 'voice' === $channel ) === ( 'voice' === $state['channel'] );
 	}
 
 	// ---------------------------------------------------------------- log

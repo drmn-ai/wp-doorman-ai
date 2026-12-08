@@ -27,7 +27,7 @@ final class WatchedBrain implements Brain {
 			$this->health->failed( $e, $channel );
 			throw $e;
 		}
-		if ( $this->connected ) {
+		if ( $this->connected && '' !== trim( $text ) ) {
 			$this->health->succeeded( $channel );
 		}
 		return $text;
