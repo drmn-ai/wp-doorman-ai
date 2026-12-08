@@ -307,10 +307,8 @@ final class Rest {
 		);
 		$token    = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
 		$health   = $this->plugin->health();
-		if ( ! $response || 200 !== $response['status'] ) {
-			$health->failed( new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
-		}
 		if ( ! is_string( $token ) || '' === $token ) {
+			$health->failed( new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
 			return $this->fail(
 				502,
 				$health->broken()

@@ -89,8 +89,8 @@ final class ProviderHealth {
 		$this->save( $state );
 		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now );
 
-		if ( $opened ) {
-			$this->scheduleProbe();
+		if ( $state['broken'] ) {
+			$this->scheduleProbe(); // Also re-arms it if the plugin was deactivated during the outage.
 		}
 		if ( $opened || $send ) {
 			$entry = $this->entry( 'down', $state );
@@ -158,7 +158,12 @@ final class ProviderHealth {
 			return array( false, __( 'No API key is set. Add one under AI provider.', 'doorman-ai' ) );
 		}
 		try {
-			$this->plugin->chatBrain()->reply( array( array( 'role' => 'user', 'content' => 'Reply with the single word: ready' ) ), array( 'channel' => 'web' ) );
+			$answer = $this->plugin->chatBrain()->reply( array( array( 'role' => 'user', 'content' => 'Reply with the single word: ready' ) ), array( 'channel' => 'web' ) );
+			if ( '' === trim( $answer ) ) {
+				$result = array( false, __( 'The test question failed: the AI provider answered with no text. Check the model name.', 'doorman-ai' ) );
+				set_transient( 'doorman_ai_provider_check', $result, 10 * MINUTE_IN_SECONDS );
+				return $result;
+			}
 			$this->succeeded( $channel );
 			$result = array( true, __( 'Connected. The assistant answered a test question.', 'doorman-ai' ) );
 			$state  = $this->state();

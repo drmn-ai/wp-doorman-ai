@@ -42,6 +42,15 @@ final class VisitorRequest {
 			},
 			$reply
 		);
+		// A reply cut off by the length cap can stop inside a request line, with no closing brackets.
+		$text = preg_replace_callback(
+			'/\[\[\s*request\s*:.*$/is',
+			static function () use ( &$marker ): string {
+				$marker = true;
+				return '';
+			},
+			(string) $text
+		);
 		return array(
 			'text'    => trim( (string) $text ),
 			'request' => $request,

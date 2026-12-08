@@ -28,11 +28,12 @@ final class VisitorRequests {
 	 * Keeps the request and emails it to the site owner.
 	 *
 	 * @param array<string,string> $request Cleaned by VisitorRequest::clean().
-	 * @return bool False when the visitor or the site sent too many requests today, so nothing was kept.
+	 * @return bool False when the visitor or the site sent too many requests today, or the request could be
+	 *              neither emailed nor kept.
 	 */
 	public function submit( array $request ): bool {
 		$limits = $this->plugin->limits();
-		if ( ! $limits->allow( 'vreq_' . Limits::visitor(), 3, DAY_IN_SECONDS )
+		if ( ! $limits->allow( 'vreq_' . gmdate( 'Ymd' ) . '_' . Limits::visitor(), 3, DAY_IN_SECONDS )
 			|| ! $limits->allow( 'vreq_' . gmdate( 'Ymd' ), 30, DAY_IN_SECONDS ) ) {
 			return false;
 		}
@@ -41,8 +42,8 @@ final class VisitorRequests {
 
 		$all = (array) get_option( self::OPTION, array() );
 		array_unshift( $all, $request );
-		update_option( self::OPTION, array_slice( $all, 0, self::KEEP ), false );
-		return true;
+		$kept = update_option( self::OPTION, array_slice( $all, 0, self::KEEP ), false );
+		return $kept || '1' === $request['mailed']; // Kept nowhere: don't tell the visitor it was passed on.
 	}
 
 	/** @return array<int,array<string,string>> Newest first. */

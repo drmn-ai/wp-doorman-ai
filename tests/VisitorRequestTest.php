@@ -30,3 +30,5 @@ check( ! str_contains( $brain->system( array( 'channel' => 'agent' ) ), '[[reque
 $off = new ChatBrain( new FakeProvider( array() ), new NoKnowledge(), array() );
 check( ! str_contains( $off->system( array( 'channel' => 'web' ) ), '[[request:' ), 'with requests off, nothing changes' );
 check( VisitorRequest::extract( 'Done. [[request: {broken json]]' )['marker'] && ! VisitorRequest::extract( 'No request here.' )['marker'], 'a request line that could not be read is still noticed' );
+$cut = VisitorRequest::extract( "I've passed it on. [[request: {\"name\":\"Ana\"" );
+check( $cut['marker'] && null === $cut['request'] && "I've passed it on." === $cut['text'], 'a request line cut off by the length cap is removed and noticed' );
