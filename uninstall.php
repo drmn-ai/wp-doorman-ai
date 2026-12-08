@@ -15,4 +15,5 @@ foreach ( array( 'sessions', 'jtis', 'conversations', 'events', 'requests', 'gra
 delete_option( 'doorman_ai_settings' );
 delete_option( 'doorman_ai_db_version' );
 delete_option( 'doorman_ai_migrated' );
+delete_option( 'doorman_ai_visitor_requests' );
 $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_%dai\\_signin\\_%' OR option_name LIKE '\\_transient\\_timeout\\_dai\\_signin\\_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

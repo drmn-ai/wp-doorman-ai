@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.4
+Stable tag: 0.3.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -60,10 +60,18 @@ Personal agents find the new endpoint through /.well-known/poppy.json on their n
 
 == Changelog ==
 
+= 0.3.5 =
+* Links in the assistant's chat replies are now clickable and open in a new tab.
+* New: Requests from visitors (off by default). In the chat, the assistant can take a request such as booking a consultation: it asks for a name, an email or phone, and what you set under "What to ask for", reads the details back, and only after the visitor confirms, emails them to you. It never books or promises anything. Requests are also listed on the settings page, with whether the email went out, and are kept on your site (the last 50) until you delete the plugin.
+* At most 3 requests per visitor and 30 per site each day.
+
 = 0.3.4 =
 * New setting: Widget position, under Settings → Doorman.ai → On your website. Bottom right is the default. Bottom left, bottom center, middle right, and middle left move the button clear of another chat bubble, such as WhatsApp or live chat. On a narrow screen the middle positions drop to the bottom of that side.
 * Developers can override the position on one page with the doorman_ai_widget_position filter. An empty or unknown value is treated as bottom right.
 * The voice site-search endpoint now accepts requests only from this site's own pages, the same way chat and voice session requests do.
+* A chat link can ask a question for the visitor: end it with #doorman-chat= and the question, or add a data-doorman-ask attribute. The chat opens and sends it.
+* New setting, Chat links (on by default): a plain #doorman-chat link sends its own text, such as "Book a style consultation", as the first question. Each question is one chat reply on your AI account.
+* The same question isn't sent twice on one page view, and a question in the page address isn't sent again on reload.
 
 = 0.3.3 =
 * The plugin's name is now written Doorman.ai, in the plugins list, under Settings, and in its notices. Nothing else changes: same folder, settings, tables, and endpoints, so it updates in place.
