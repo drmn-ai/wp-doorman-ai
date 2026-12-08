@@ -37,6 +37,8 @@ final class ProviderHealth {
 	/** While broken, ask the provider again this often, so a fix is noticed without visitors. */
 	public const PROBE_EVERY = HOUR_IN_SECONDS;
 	private const KEEP = 30;
+	/** How many times a state change is read and tried again before it is dropped. */
+	private const TRIES = 50;
 	/** Problems that belong to chat or to voice alone. */
 	private const SCOPED = array( 'model', 'request' );
 
@@ -111,8 +113,10 @@ final class ProviderHealth {
 					$opened          = true;
 				}
 				return $state;
-			}
+			},
+			$written
 		);
+		$opened = $opened && $written;
 		if ( $opened ) {
 			$this->forgetOutages( $state['since'] );
 		}
@@ -173,9 +177,10 @@ final class ProviderHealth {
 				$state['caps']   = array();
 				$cleared         = true;
 				return $state;
-			}
+			},
+			$written
 		);
-		if ( ! $cleared ) {
+		if ( ! $cleared || ! $written ) {
 			return;
 		}
 		if ( ! $was['broken'] ) {
@@ -291,41 +296,57 @@ final class ProviderHealth {
 	/**
 	 * Changes the stored state in one step that no other request can split: reads it fresh, lets
 	 * $change edit it, and writes it only if it is still what was read; otherwise reads it again
-	 * and starts over. So a chat failure and a voice failure at the same moment both count.
+	 * and starts over. So a chat failure and a voice failure at the same moment both count. A
+	 * database lock lines up the requests that change it, so retries are rare; the write never
+	 * goes over a change it didn't read, and if it can't get a turn it is dropped rather than
+	 * forced (the next failure or success records the same thing again).
 	 *
 	 * @param callable(array):?array $change Returns the new state, or null to leave it as it is.
+	 * @param bool|null $written Set to whether the new state was written.
 	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>} The state as it now stands.
 	 */
-	private function change( callable $change ): array {
+	private function change( callable $change, ?bool &$written = null ): array {
 		global $wpdb;
-		for ( $try = 1; ; ++$try ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) );
-			$stored = is_string( $raw ) ? maybe_unserialize( $raw ) : array();
-			$state  = self::normalize( is_array( $stored ) ? $stored : array() );
-			$next   = $change( $state );
-			if ( null === $next ) {
-				return $state;
-			}
-			$value = maybe_serialize( $next );
-			if ( $value === $raw ) {
-				return self::normalize( $next );
-			}
-			if ( null === $raw ) {
-				$won = self::insertOnce( self::OPTION, $value, 'yes' );
-			} else {
+		$written = false;
+		$quiet   = $wpdb->suppress_errors(); // Not every database has named locks; the compare-and-swap still holds.
+		$lock    = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $wpdb->prefix . self::OPTION ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->suppress_errors( $quiet );
+		try {
+			for ( $try = 1; ; ++$try ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", $value, self::OPTION, $raw ) );
-			}
-			if ( ! $won && $try >= 10 ) {
-				update_option( self::OPTION, $next, true ); // Can't get a turn: last write wins, as before.
-				$won = true;
-			}
-			if ( $won ) {
+				$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) );
+				$stored = is_string( $raw ) ? maybe_unserialize( $raw ) : array();
+				$state  = self::normalize( is_array( $stored ) ? $stored : array() );
+				$next   = $change( $state );
+				if ( null === $next ) {
+					return $state;
+				}
+				$value = maybe_serialize( $next );
+				if ( $value === $raw ) {
+					$written = true;
+					return self::normalize( $next );
+				}
+				if ( null === $raw ) {
+					$won = self::insertOnce( self::OPTION, $value, 'yes' );
+				} else {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", $value, self::OPTION, $raw ) );
+				}
 				wp_cache_delete( self::OPTION, 'options' );
 				wp_cache_delete( 'alloptions', 'options' );
 				wp_cache_delete( 'notoptions', 'options' );
-				return self::normalize( $next );
+				if ( $won ) {
+					$written = true;
+					return self::normalize( $next );
+				}
+				if ( $try >= self::TRIES ) {
+					return $this->state();
+				}
+				usleep( 2000 * $try );
+			}
+		} finally {
+			if ( '1' === (string) $lock ) {
+				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $wpdb->prefix . self::OPTION ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			}
 		}
 	}

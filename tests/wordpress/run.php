@@ -252,6 +252,36 @@ $health->succeeded( 'web' );
 check( $health->broken(), 'chat answering again does not end the outage while voice still fails' );
 $health->succeeded( 'voice' );
 check( ! $health->broken(), 'it ends once voice answers too' );
+
+// Ten writes in a row lost to other requests: the change is read and tried again, never forced
+// over what they wrote. The tenth of them opens voice; it must still be open afterwards.
+update_option( ProviderHealth::OPTION, array( 'broken' => true, 'kind' => 'model', 'channel' => 'web', 'since' => time(), 'last' => time(), 'streak' => 1, 'caps' => array() ), true );
+$writes = 0;
+$busy   = false;
+$race   = function ( $sql ) use ( &$writes, &$busy, $wpdb ) {
+	if ( $busy || $writes >= 10 || ! str_starts_with( ltrim( $sql ), 'UPDATE' ) || ! str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		return $sql;
+	}
+	++$writes;
+	$busy  = true;
+	$other = maybe_unserialize( (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", ProviderHealth::OPTION ) ) );
+	$other['last'] = (int) $other['last'] + 1;
+	if ( 10 === $writes ) {
+		$other['caps'] = array_values( array_unique( array_merge( (array) $other['caps'], array( 'voice' ) ) ) );
+	}
+	$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", maybe_serialize( $other ), ProviderHealth::OPTION ) );
+	$busy = false;
+	return $sql;
+};
+add_filter( 'query', $race );
+$health->failed( $model(), 'web' );
+remove_filter( 'query', $race );
+wp_cache_flush();
+$caps = $health->state()['caps'];
+sort( $caps );
+check( 10 === $writes && array( 'text', 'voice' ) === $caps, 'a change that loses ten writes in a row keeps what the other requests wrote' );
+$health->succeeded( 'web' );
+check( $health->broken(), 'so chat answering again still leaves voice open' );
 remove_filter( 'pre_wp_mail', $catch, 10 );
 update_option( Plugin::OPTION, $saved_set );
 foreach ( array( ProviderHealth::OPTION => $saved_health, ProviderHealth::LOG_OPTION => $saved_log ) as $name => $value ) {
