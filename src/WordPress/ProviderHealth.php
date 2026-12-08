@@ -22,6 +22,10 @@ final class ProviderHealth {
 	public const PROBE_HOOK = 'doorman_ai_provider_probe';
 	public const MAIL_CLAIM = 'doorman_ai_alert_mail_';
 	public const DISMISSED  = 'doorman_ai_alert_dismissed';
+	/** When the outage that began at this time was emailed. Kept apart from the state so marking it can't undo a recovery. */
+	public const NOTIFIED = 'doorman_ai_alert_notified';
+	/** Who sends the "answering again" email for the outage that began at this time. */
+	public const UP_CLAIM = 'doorman_ai_alert_mail_up';
 
 	/** Passing failures (rate limits, 5xx, timeouts) count as broken after this many in a row. */
 	public const STREAK = 3;
@@ -38,7 +42,7 @@ final class ProviderHealth {
 	// ---------------------------------------------------------------- state
 
 	/**
-	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,notified:bool}
+	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>}
 	 */
 	public function state(): array {
 		$state = get_option( self::OPTION, array() );
@@ -53,7 +57,6 @@ final class ProviderHealth {
 			'since'    => (int) ( $state['since'] ?? 0 ),
 			'last'     => (int) ( $state['last'] ?? 0 ),
 			'streak'   => (int) ( $state['streak'] ?? 0 ),
-			'notified' => ! empty( $state['notified'] ),
 			'caps'     => self::caps( $state ),
 		);
 	}
@@ -94,7 +97,6 @@ final class ProviderHealth {
 		if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $state['streak'] >= self::STREAK ) ) {
 			$state['broken']   = true;
 			$state['since']    = $now;
-			$state['notified'] = false;
 			$opened            = true;
 		}
 		$this->save( $state );
@@ -110,7 +112,7 @@ final class ProviderHealth {
 					function () use ( $entry, $state ): void {
 						$entry['mailed'] = $this->mailDown( $state ) ? '1' : '0';
 						$this->log( $entry );
-						if ( '1' === $entry['mailed'] && ! $this->markNotified( (int) $state['since'] ) ) {
+						if ( '1' === $entry['mailed'] && ! $this->markNotified( (int) $state['since'] ) && $this->claimUp( (int) $state['since'] ) ) {
 							// It answered again while this email was going out: say so too.
 							$this->mailUp( $state );
 						}
@@ -156,7 +158,9 @@ final class ProviderHealth {
 		$entry            = $this->entry( 'up', $was );
 		$entry['channel'] = $channel;
 		$entry['mailed']  = '';
-		if ( $was['notified'] && $this->plugin->setting( 'alerts_enabled' ) ) {
+		// Read after saving the recovery: if the down email's note isn't there yet, that email's
+		// sender sees the recovery once it writes the note, and sends this email itself.
+		if ( $this->plugin->setting( 'alerts_enabled' ) && $this->notified( (int) $was['since'] ) && $this->claimUp( (int) $was['since'] ) ) {
 			$this->plugin->defer(
 				function () use ( $entry, $was ): void {
 					$entry['mailed'] = $this->mailUp( $was ) ? '1' : '0';
@@ -254,15 +258,39 @@ final class ProviderHealth {
 		update_option( self::OPTION, $state, true );
 	}
 
-	/** Notes that the outage that began at $since was emailed. False when that outage is already over. */
+	/**
+	 * Notes that the outage that began at $since was emailed. False when that outage is already
+	 * over. The note is its own option, written before the state is read again from the database,
+	 * so a recovery saved meanwhile is either seen here or sees the note.
+	 */
 	private function markNotified( int $since ): bool {
-		$state = $this->state();
-		if ( ! $state['broken'] || (int) $state['since'] !== $since ) {
-			return false;
+		global $wpdb;
+		update_option( self::NOTIFIED, (string) $since, false );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$raw   = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) );
+		$state = is_string( $raw ) ? maybe_unserialize( $raw ) : array();
+		$state = is_array( $state ) ? $state : array();
+		return ! empty( $state['broken'] ) && (int) ( $state['since'] ?? 0 ) === $since;
+	}
+
+	/** Whether the down email for the outage that began at $since went out, read fresh. */
+	private function notified( int $since ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$raw = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::NOTIFIED ) );
+		return $since > 0 && (string) $since === (string) $raw;
+	}
+
+	/** Takes the right to send the "answering again" email for the outage that began at $since; only one sender wins. */
+	private function claimUp( int $since ): bool {
+		global $wpdb;
+		if ( add_option( self::UP_CLAIM, (string) $since, '', false ) ) {
+			return true;
 		}
-		$state['notified'] = true;
-		$this->save( $state );
-		return true;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value <> %s", (string) $since, self::UP_CLAIM, (string) $since ) );
+		wp_cache_delete( self::UP_CLAIM, 'options' );
+		return $won;
 	}
 
 	/**
@@ -293,12 +321,6 @@ final class ProviderHealth {
 		}
 	}
 
-	/**
-	 * Whether a call that worked on $channel shows the outage is over. Credit, keys, rate limits and
-	 * server trouble are the whole account's; a missing model or a refused request is one capability's.
-	 *
-	 * @param array<string,mixed> $state
-	 */
 	/** `voice` for voice calls, `text` for everything that goes through chat. */
 	private static function capability( string $channel ): string {
 		return 'voice' === $channel ? 'voice' : 'text';
