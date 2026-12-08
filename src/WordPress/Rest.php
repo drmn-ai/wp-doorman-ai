@@ -13,7 +13,6 @@ namespace DoormanAi\WordPress;
 defined( 'ABSPATH' ) || exit;
 
 use DoormanAi\Core\PapError;
-use DoormanAi\Core\ProviderError;
 
 final class Rest {
 
@@ -298,17 +297,9 @@ final class Rest {
 			|| ! $limits->allow( 'voice_' . gmdate( 'Ymd' ), (int) $this->plugin->setting( 'daily_voice' ), DAY_IN_SECONDS ) ) {
 			return $this->fail( 429, __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' ) );
 		}
-		$base     = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
-		$response = $this->plugin->http()->postJson(
-			$base . '/realtime/client_secrets',
-			array( 'Authorization' => 'Bearer ' . $this->plugin->setting( 'api_key' ) ),
-			array( 'expires_after' => array( 'seconds' => 120 ) ),
-			15
-		);
-		$token    = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
-		$health   = $this->plugin->health();
-		if ( ! is_string( $token ) || '' === $token ) {
-			$health->failed( new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
+		$health = $this->plugin->health();
+		$token  = $health->voiceToken();
+		if ( null === $token ) {
 			return $this->fail(
 				502,
 				$health->broken()
@@ -316,7 +307,7 @@ final class Rest {
 					: __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' )
 			);
 		}
-		$health->succeeded( 'voice' );
+		$base = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
 		return $this->ok(
 			array(
 				'url'         => 'wss://' . wp_parse_url( $base, PHP_URL_HOST ) . '/v1/realtime?model=' . rawurlencode( (string) $this->plugin->setting( 'voice_model' ) ),

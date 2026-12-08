@@ -30,6 +30,8 @@ final class ProviderHealth {
 	/** While broken, ask the provider again this often, so a fix is noticed without visitors. */
 	public const PROBE_EVERY = HOUR_IN_SECONDS;
 	private const KEEP = 30;
+	/** Problems that belong to chat or to voice alone. */
+	private const SCOPED = array( 'model', 'request' );
 
 	public function __construct( private Plugin $plugin ) {}
 
@@ -52,6 +54,7 @@ final class ProviderHealth {
 			'last'     => (int) ( $state['last'] ?? 0 ),
 			'streak'   => (int) ( $state['streak'] ?? 0 ),
 			'notified' => ! empty( $state['notified'] ),
+			'caps'     => self::caps( $state ),
 		);
 	}
 
@@ -74,6 +77,14 @@ final class ProviderHealth {
 		// Keep what visitors ran into; a test question only fills in when it's a new kind of problem.
 		if ( ! $state['broken'] || $kind !== $state['kind'] || ! in_array( $channel, array( 'test', 'probe' ), true ) ) {
 			$state['channel'] = $channel;
+		}
+		// A missing model or a refused request is one capability's problem (chat or voice); keep
+		// every capability that has one open, so one working again doesn't hide the other.
+		if ( in_array( $kind, self::SCOPED, true ) ) {
+			$state['caps'] = ( $state['broken'] || $state['streak'] > 1 ) && in_array( $state['kind'], self::SCOPED, true ) ? $state['caps'] : array();
+			$state['caps'] = array_values( array_unique( array_merge( $state['caps'], array( self::capability( $channel ) ) ) ) );
+		} else {
+			$state['caps'] = array();
 		}
 		$state['kind']   = $kind;
 		$state['status'] = $error->httpStatus();
@@ -118,12 +129,23 @@ final class ProviderHealth {
 		if ( ! $state['broken'] && 0 === $state['streak'] ) {
 			return;
 		}
-		if ( $state['broken'] && ! self::covers( $channel, $state ) ) {
-			return; // A voice call working says nothing about a chat model that doesn't exist, and the other way round.
+		if ( $state['broken'] && in_array( $state['kind'], self::SCOPED, true ) ) {
+			// A voice call working says nothing about a chat model that doesn't exist, and the other way round.
+			$cap = self::capability( $channel );
+			if ( ! in_array( $cap, $state['caps'], true ) ) {
+				return;
+			}
+			$state['caps'] = array_values( array_diff( $state['caps'], array( $cap ) ) );
+			if ( $state['caps'] ) {
+				$state['channel'] = 'text' === $state['caps'][0] ? 'web' : 'voice';
+				$this->save( $state );
+				return;
+			}
 		}
 		$was = $state;
 		$state['streak'] = 0;
 		$state['broken'] = false;
+		$state['caps']   = array();
 		$this->save( $state );
 		$this->releaseMail(); // A new problem later gets its email right away.
 		if ( ! $was['broken'] ) {
@@ -165,8 +187,12 @@ final class ProviderHealth {
 				return $result;
 			}
 			$this->succeeded( $channel );
+			$state = $this->state();
+			if ( $state['broken'] && in_array( 'voice', $state['caps'], true ) && $this->plugin->voiceReady() ) {
+				$this->voiceToken(); // Voice failed on its own, so ask voice too.
+				$state = $this->state();
+			}
 			$result = array( true, __( 'Connected. The assistant answered a test question.', 'doorman-ai' ) );
-			$state  = $this->state();
 			if ( $state['broken'] ) {
 				/* translators: %s: what went wrong with voice calls */
 				$result = array( false, sprintf( __( 'Chat answers, but voice calls still fail. %s', 'doorman-ai' ), self::describe( $state['kind'], $state['status'], $state['channel'], $state['host'] ) ) );
@@ -192,6 +218,29 @@ final class ProviderHealth {
 		if ( $this->broken() ) {
 			$this->scheduleProbe();
 		}
+	}
+
+	/**
+	 * Asks the provider for a short-lived voice token and records how that went.
+	 * Used by the widget's voice button and by checks while voice is failing.
+	 *
+	 * @return string|null The token, or null when the provider didn't give one.
+	 */
+	public function voiceToken(): ?string {
+		$base     = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
+		$response = $this->plugin->http()->postJson(
+			$base . '/realtime/client_secrets',
+			array( 'Authorization' => 'Bearer ' . $this->plugin->setting( 'api_key' ) ),
+			array( 'expires_after' => array( 'seconds' => 120 ) ),
+			15
+		);
+		$token = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
+		if ( ! is_string( $token ) || '' === $token ) {
+			$this->failed( new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
+			return null;
+		}
+		$this->succeeded( 'voice' );
+		return $token;
 	}
 
 	private function scheduleProbe(): void {
@@ -250,11 +299,26 @@ final class ProviderHealth {
 	 *
 	 * @param array<string,mixed> $state
 	 */
-	private static function covers( string $channel, array $state ): bool {
-		if ( ! in_array( $state['kind'], array( 'model', 'request' ), true ) ) {
-			return true;
+	/** `voice` for voice calls, `text` for everything that goes through chat. */
+	private static function capability( string $channel ): string {
+		return 'voice' === $channel ? 'voice' : 'text';
+	}
+
+	/**
+	 * The capabilities with an open problem of their own. Older saved state has none listed,
+	 * so it falls back to the channel of the last failure.
+	 *
+	 * @param array<string,mixed> $state
+	 * @return list<string>
+	 */
+	private static function caps( array $state ): array {
+		if ( isset( $state['caps'] ) && is_array( $state['caps'] ) ) {
+			return array_values( array_intersect( array( 'text', 'voice' ), $state['caps'] ) );
 		}
-		return ( 'voice' === $channel ) === ( 'voice' === $state['channel'] );
+		if ( ! empty( $state['broken'] ) && in_array( $state['kind'] ?? '', self::SCOPED, true ) ) {
+			return array( self::capability( (string) ( $state['channel'] ?? '' ) ) );
+		}
+		return array();
 	}
 
 	// ---------------------------------------------------------------- log
