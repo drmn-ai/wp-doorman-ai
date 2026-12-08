@@ -98,12 +98,12 @@ final class ProviderHealth {
 		$opened           = false;
 		if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $state['streak'] >= self::STREAK ) ) {
 			$state['broken']   = true;
-			$state['since']    = $now;
+			$state['since']    = max( $now, $state['since'] + 1 ); // Each outage its own, even one in the same second.
 			$opened            = true;
 			$this->forgetOutages();
 		}
 		$this->save( $state );
-		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now );
+		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now, (int) $state['since'] );
 
 		if ( $state['broken'] ) {
 			$this->scheduleProbe(); // Also re-arms it if the plugin was deactivated during the outage.
@@ -152,7 +152,6 @@ final class ProviderHealth {
 		$state['broken'] = false;
 		$state['caps']   = array();
 		$this->save( $state );
-		$this->releaseMail(); // A new credit, key or model problem later gets its email right away.
 		if ( ! $was['broken'] ) {
 			return; // A passing failure that never reached the threshold.
 		}
@@ -316,36 +315,34 @@ final class ProviderHealth {
 	}
 
 	/**
-	 * Takes the right to email about this kind of problem, at most once every MAIL_EVERY. Adding an
-	 * option and the conditional UPDATE are each one statement, so two failing requests at the same
-	 * moment can't both win.
+	 * Takes the right to email about this kind of problem, at most once every MAIL_EVERY. The claim
+	 * holds when it was sent and the outage it was about. Credit, key and model problems last until
+	 * someone fixes them, so a new outage of that kind is news and emails at once; another failure
+	 * of the same outage, even one that was already under way when the provider answered again,
+	 * doesn't. Rate limits, server errors and the like come and go, so they keep the six-hour limit
+	 * across outages. Adding the option and the conditional UPDATE are each one statement, so two
+	 * failing requests at the same moment can't both win.
 	 */
-	private function claimMail( string $kind, int $now ): bool {
+	private function claimMail( string $kind, int $now, int $since ): bool {
 		global $wpdb;
-		$name = self::MAIL_CLAIM . $kind;
-		if ( self::insertOnce( $name, (string) $now ) ) {
+		$name  = self::MAIL_CLAIM . $kind;
+		$value = $now . ':' . $since;
+		if ( self::insertOnce( $name, $value ) ) {
 			return true;
 		}
-		wp_cache_delete( $name, 'options' );
-		$last = (string) get_option( $name, '0' );
-		if ( $now - (int) $last < self::MAIL_EVERY ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$old = (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+		$parts  = explode( ':', $old ) + array( '0', '0' );
+		$sent   = (int) $parts[0];
+		$outage = (int) $parts[1];
+		$news   = in_array( $kind, ProviderError::LASTING, true ) && $outage < $since;
+		if ( ! $news && $now - $sent < self::MAIL_EVERY ) {
 			return false;
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", (string) $now, $name, $last ) );
+		$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $name, $old ) );
 		wp_cache_delete( $name, 'options' );
 		return $won;
-	}
-
-	/**
-	 * Lets the next credit, key or model problem email at once: those last until someone fixes
-	 * them, so a new one is news. Rate limits, server errors and the like can come and go, so
-	 * they keep their six-hour limit across recoveries.
-	 */
-	private function releaseMail(): void {
-		foreach ( ProviderError::LASTING as $kind ) {
-			delete_option( self::MAIL_CLAIM . $kind );
-		}
 	}
 
 	/** `voice` for voice calls, `text` for everything that goes through chat. */

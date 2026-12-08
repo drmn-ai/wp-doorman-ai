@@ -1,6 +1,6 @@
 <?php
 /**
- * Integration tests for the move from Open Concierge, the table repair and the provider check on activation, against a real
+ * Integration tests for the move from Open Concierge, the table repair, the provider check on activation and the alert emails, against a real
  * WordPress and MySQL or MariaDB: php tests/wordpress/run.php /path/to/wordpress
  *
  * Use a throwaway WordPress with Doorman.ai active and Open Concierge inactive. The tests drop and
@@ -9,6 +9,7 @@
 
 declare(strict_types=1);
 
+use DoormanAi\Core\ProviderError;
 use DoormanAi\Core\Schema;
 use DoormanAi\WordPress\Plugin;
 use DoormanAi\WordPress\ProviderHealth;
@@ -198,6 +199,43 @@ page_loads( 1 );
 check( healthy() && '4' === option( 'doorman_ai_db_version' ), 'a 0.2.2 site gets the sign-in tables on the next page load' );
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ) && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}events`" ), 'its conversations are kept' );
 check( array() === (array) $wpdb->get_col( "SHOW TABLES LIKE '{$new}%\\_old\\_%'" ), 'no table is set aside' );
+
+// A failure that was already under way when the provider answered again sends no second email
+// about the same outage; a new outage of a lasting kind after a real recovery is emailed at once.
+$saved_health = get_option( ProviderHealth::OPTION, null );
+$saved_log    = get_option( ProviderHealth::LOG_OPTION, null );
+$saved_set    = get_option( Plugin::OPTION, array() );
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_cache_flush();
+delete_option( ProviderHealth::OPTION );
+update_option( Plugin::OPTION, array_merge( (array) $saved_set, array( 'alerts_enabled' => 1, 'alerts_email' => 'alerts@example.test', 'alerts_all_admins' => 0 ) ) );
+$sent  = array();
+$catch = function ( $null, $atts ) use ( &$sent ) {
+	$sent[] = (string) $atts['subject'];
+	return true;
+};
+add_filter( 'pre_wp_mail', $catch, 10, 2 );
+$health = Plugin::instance()->health();
+$credit = fn() => new ProviderError( 402, 'Your team has run out of credits', 'api.x.ai' );
+$health->failed( $credit(), 'web' );                // Visitor A: the outage opens and its email goes out.
+$in_flight = get_option( ProviderHealth::OPTION );  // Visitor B's request read the state here...
+$health->succeeded( 'web' );                        // ...then someone else got an answer...
+update_option( ProviderHealth::OPTION, $in_flight ); // ...and B's failure is recorded on what it read.
+$health->failed( $credit(), 'web' );
+check( 2 === count( $sent ), 'a failure already under way when the provider answers again sends no second down email' );
+$health->succeeded( 'web' );
+$health->failed( $credit(), 'web' );
+check( 3 === count( $sent ) && $health->broken(), 'a new credit outage after a recovery is emailed at once' );
+$health->failed( $credit(), 'web' );
+check( 3 === count( $sent ), 'and only once' );
+remove_filter( 'pre_wp_mail', $catch, 10 );
+update_option( Plugin::OPTION, $saved_set );
+foreach ( array( ProviderHealth::OPTION => $saved_health, ProviderHealth::LOG_OPTION => $saved_log ) as $name => $value ) {
+	null === $value ? delete_option( $name ) : update_option( $name, $value );
+}
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
+wp_cache_flush();
 
 // Reactivating during an outage puts the hourly provider check back, once.
 function probe_events(): int {
