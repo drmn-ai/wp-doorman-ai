@@ -1,6 +1,6 @@
 <?php
 /**
- * Integration tests for the move from Open Concierge and the table repair, against a real
+ * Integration tests for the move from Open Concierge, the table repair and the provider check on activation, against a real
  * WordPress and MySQL or MariaDB: php tests/wordpress/run.php /path/to/wordpress
  *
  * Use a throwaway WordPress with Doorman.ai active and Open Concierge inactive. The tests drop and
@@ -10,6 +10,8 @@
 declare(strict_types=1);
 
 use DoormanAi\Core\Schema;
+use DoormanAi\WordPress\Plugin;
+use DoormanAi\WordPress\ProviderHealth;
 use DoormanAi\WordPress\Tables;
 
 $wp_dir = $argv[1] ?? '';
@@ -196,6 +198,33 @@ page_loads( 1 );
 check( healthy() && '4' === option( 'doorman_ai_db_version' ), 'a 0.2.2 site gets the sign-in tables on the next page load' );
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ) && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}events`" ), 'its conversations are kept' );
 check( array() === (array) $wpdb->get_col( "SHOW TABLES LIKE '{$new}%\\_old\\_%'" ), 'no table is set aside' );
+
+// Reactivating during an outage puts the hourly provider check back, once.
+function probe_events(): int {
+	$n = 0;
+	foreach ( (array) _get_cron_array() as $hooks ) {
+		$n += isset( $hooks[ ProviderHealth::PROBE_HOOK ] ) ? count( $hooks[ ProviderHealth::PROBE_HOOK ] ) : 0;
+	}
+	return $n;
+}
+$saved_health = get_option( ProviderHealth::OPTION, null );
+update_option( ProviderHealth::OPTION, array( 'broken' => true, 'kind' => 'credit', 'status' => 402, 'channel' => 'chat', 'since' => time(), 'last' => time(), 'streak' => 3, 'caps' => array() ), true );
+Plugin::deactivate();
+check( 0 === probe_events(), 'deactivating clears the hourly provider check' );
+Plugin::activate();
+check( 1 === probe_events(), 'reactivating during an outage schedules the hourly provider check again' );
+Plugin::activate();
+check( 1 === probe_events(), 'activating again does not add a second provider check' );
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+Plugin::deactivate();
+Plugin::activate();
+check( 0 === probe_events(), 'reactivating with the provider answering schedules no provider check' );
+if ( null === $saved_health ) {
+	delete_option( ProviderHealth::OPTION );
+} else {
+	update_option( ProviderHealth::OPTION, $saved_health, true );
+}
+delete_transient( 'doorman_ai_activated' );
 
 // Leave a clean install behind.
 drop_all();
