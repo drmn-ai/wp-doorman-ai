@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * A request a website visitor asks the assistant to pass on to the site owner, such as
  * booking a consultation. The model writes it as a last line of the form

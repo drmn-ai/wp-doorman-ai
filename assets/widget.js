@@ -225,7 +225,7 @@ form svg { width: 18px; height: 18px; }
 				typing.className = 'msg bot';
 				typing.textContent = '';
 				linkify( typing, reply );
-				if ( data.reply ) {
+				if ( data.reply && ! data.unavailable ) {
 					this.history.push( { role: 'assistant', content: reply } );
 				}
 				if ( data.request && t.sent ) {

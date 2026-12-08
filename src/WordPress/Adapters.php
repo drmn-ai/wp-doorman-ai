@@ -211,7 +211,13 @@ final class BudgetedBrain implements Brain {
 		if ( ! $this->limits->allow( 'replies_' . gmdate( 'Ymd' ), $this->daily, DAY_IN_SECONDS ) ) {
 			return __( 'The assistant has answered as many questions as it can today. Please try again tomorrow, or use the contact page.', 'doorman-ai' );
 		}
-		return $this->inner->reply( $messages, $context );
+		try {
+			return $this->inner->reply( $messages, $context );
+		} catch ( \DoormanAi\Core\ProviderError $e ) {
+			// No reply was written, so it doesn't count toward today's limit.
+			$this->limits->giveBack( 'replies_' . gmdate( 'Ymd' ), DAY_IN_SECONDS );
+			throw $e;
+		}
 	}
 }
 
@@ -230,6 +236,14 @@ final class Limits {
 		}
 		$this->cache->set( 'lim_' . $bucket, $count + 1, $window );
 		return true;
+	}
+
+	/** Undoes one allow() in the bucket, such as for work that failed before it cost anything. */
+	public function giveBack( string $bucket, int $window ): void {
+		$count = (int) $this->cache->get( 'lim_' . $bucket );
+		if ( $count > 0 ) {
+			$this->cache->set( 'lim_' . $bucket, $count - 1, $window );
+		}
 	}
 
 	public function used( string $bucket ): int {

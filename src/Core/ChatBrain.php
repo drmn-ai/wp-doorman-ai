@@ -50,7 +50,7 @@ final class ChatBrain implements Brain {
 			$response = $this->http->postJson( $url, $headers, $payload );
 		}
 		if ( null === $response || 200 !== $response['status'] ) {
-			throw new \RuntimeException( 'The AI provider returned ' . ( $response['status'] ?? 'no response' ) . '.' );
+			throw new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) parse_url( $url, PHP_URL_HOST ) );
 		}
 		$choice = json_decode( $response['body'], true )['choices'][0] ?? array();
 		$text   = $choice['message']['content'] ?? '';

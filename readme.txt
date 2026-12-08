@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.5
+Stable tag: 0.3.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,6 +59,14 @@ Doorman.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.6 =
+* New: alerts when the AI provider stops answering. When chat, voice, or agent replies fail because the account is out of credit, the key is refused, or the model is unknown, the site's admins get an email right away. Rate limits, provider errors, and timeouts count after 3 failures in a row. At most one email per problem every 6 hours, and one more when the assistant answers again.
+* While it lasts, a notice shows on every wp-admin screen for administrators, with what went wrong, what to do, and a Check again button. Each person can dismiss it until the next problem.
+* Settings: new Alerts section (on by default; send to the admin email or another address, optionally to every administrator). The last 30 alerts are listed at the bottom of the settings page, with whether the email went out, in case the site can't send email.
+* While it's down, the plugin asks the provider again every hour, so a fix is noticed without visitor traffic.
+* Visitors and personal agents now get a clear message that the assistant is unavailable, instead of a generic error, and the widget leaves that message out of the conversation it sends back.
+* The settings page's AI provider check now says what to do for each kind of failure.
 
 = 0.3.5 =
 * Links in the assistant's chat replies are now clickable and open in a new tab.

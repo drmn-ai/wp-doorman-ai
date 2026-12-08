@@ -13,6 +13,7 @@ namespace DoormanAi\WordPress;
 defined( 'ABSPATH' ) || exit;
 
 use DoormanAi\Core\PapError;
+use DoormanAi\Core\ProviderError;
 
 final class Rest {
 
@@ -270,7 +271,13 @@ final class Rest {
 			}
 		}
 		if ( '' === $reply ) {
-			$reply = __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' );
+			// The widget shows this but leaves it out of the conversation it sends back.
+			return $this->ok(
+				array(
+					'reply'       => $this->plugin->unavailable(),
+					'unavailable' => true,
+				)
+			);
 		}
 		return $this->ok( $sent ? array( 'reply' => $reply, 'request' => true ) : array( 'reply' => $reply ) );
 	}
@@ -296,9 +303,19 @@ final class Rest {
 			15
 		);
 		$token    = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
-		if ( ! is_string( $token ) || '' === $token ) {
-			return $this->fail( 502, __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' ) );
+		$health   = $this->plugin->health();
+		if ( ! $response || 200 !== $response['status'] ) {
+			$health->failed( new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
 		}
+		if ( ! is_string( $token ) || '' === $token ) {
+			return $this->fail(
+				502,
+				$health->broken()
+					? __( 'Sorry, the assistant is unavailable right now. Please try again later.', 'doorman-ai' )
+					: __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' )
+			);
+		}
+		$health->succeeded( 'voice' );
 		return $this->ok(
 			array(
 				'url'         => 'wss://' . wp_parse_url( $base, PHP_URL_HOST ) . '/v1/realtime?model=' . rawurlencode( (string) $this->plugin->setting( 'voice_model' ) ),

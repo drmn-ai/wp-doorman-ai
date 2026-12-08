@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\WordPress;
 
+defined( 'ABSPATH' ) || exit;
+
 final class VisitorRequests {
 
 	public const OPTION = 'doorman_ai_visitor_requests';

@@ -16,4 +16,8 @@ delete_option( 'doorman_ai_settings' );
 delete_option( 'doorman_ai_db_version' );
 delete_option( 'doorman_ai_migrated' );
 delete_option( 'doorman_ai_visitor_requests' );
+delete_option( 'doorman_ai_provider_health' );
+delete_option( 'doorman_ai_provider_alerts' );
+delete_metadata( 'user', 0, 'doorman_ai_alert_dismissed', '', true );
+wp_clear_scheduled_hook( 'doorman_ai_provider_probe' );
 $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_%dai\\_signin\\_%' OR option_name LIKE '\\_transient\\_timeout\\_dai\\_signin\\_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

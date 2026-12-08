@@ -76,10 +76,11 @@ final class Admin {
 			$out[ $field ] = '' !== $value || 'assistant_name' === $field ? $value : Plugin::defaults()[ $field ];
 		}
 		$out['requests_email'] = sanitize_email( (string) ( $input['requests_email'] ?? '' ) );
+		$out['alerts_email']   = sanitize_email( (string) ( $input['alerts_email'] ?? '' ) );
 		foreach ( array( 'greeting', 'instructions', 'description', 'no_person', 'blocked_agents', 'requests_ask' ) as $field ) {
 			$out[ $field ] = isset( $input[ $field ] ) ? mb_substr( sanitize_textarea_field( (string) $input[ $field ] ), 0, 4000 ) : '';
 		}
-		foreach ( array( 'agents_enabled', 'signin_enabled', 'chat_enabled', 'voice_enabled', 'ask_link_text', 'requests_enabled' ) as $field ) {
+		foreach ( array( 'agents_enabled', 'signin_enabled', 'chat_enabled', 'voice_enabled', 'ask_link_text', 'requests_enabled', 'alerts_enabled', 'alerts_all_admins' ) as $field ) {
 			$out[ $field ] = empty( $input[ $field ] ) ? 0 : 1;
 		}
 		$out['color']         = sanitize_hex_color( (string) ( $input['color'] ?? '' ) ) ?: Plugin::defaults()['color'];
@@ -189,6 +190,16 @@ final class Admin {
 					?>
 				</table>
 
+				<h2><?php esc_html_e( 'Alerts', 'doorman-ai' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<?php
+					$this->checkbox( 'alerts_enabled', __( 'Email alerts', 'doorman-ai' ), __( 'Email me when the assistant stops answering because of the AI provider, such as when the account runs out of credit or the key is refused, and again when it answers again. At most one email per problem every 6 hours. A notice also shows on every wp-admin screen while it lasts, and alerts are listed at the bottom of this page.', 'doorman-ai' ) );
+					/* translators: %s: the site's admin email address */
+					$this->text( 'alerts_email', __( 'Send alerts to', 'doorman-ai' ), sprintf( __( 'Optional. Leave empty to use the admin email, %s.', 'doorman-ai' ), (string) get_option( 'admin_email' ) ) );
+					$this->checkbox( 'alerts_all_admins', __( 'All administrators', 'doorman-ai' ), __( 'Also email every administrator of this site', 'doorman-ai' ) );
+					?>
+				</table>
+
 				<h2><?php esc_html_e( 'For personal AI agents', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
@@ -215,6 +226,8 @@ final class Admin {
 			</form>
 
 			<?php $this->visitorRequests(); ?>
+
+			<?php $this->alerts(); ?>
 
 			<h2><?php esc_html_e( 'Recent conversations with personal agents', 'doorman-ai' ); ?></h2>
 			<?php $this->conversations(); ?>
@@ -255,16 +268,18 @@ final class Admin {
 		if ( ! $key ) {
 			$rows[] = array( false, __( 'AI provider', 'doorman-ai' ), __( 'Paste your API key below to turn the assistant on.', 'doorman-ai' ) );
 		} else {
-			$check = get_transient( 'doorman_ai_provider_check' );
+			$health = $p->health();
+			$check  = get_transient( 'doorman_ai_provider_check' );
 			if ( ! is_array( $check ) ) {
-				try {
-					$p->chatBrain()->reply( array( array( 'role' => 'user', 'content' => 'Reply with the single word: ready' ) ), array( 'channel' => 'web' ) );
-					$check = array( true, __( 'Connected. The assistant answered a test question.', 'doorman-ai' ) );
-				} catch ( \Throwable $e ) {
-					/* translators: %s: error message */
-					$check = array( false, sprintf( __( 'The test question failed: %s Check the key, the model name, and your provider balance.', 'doorman-ai' ), $e->getMessage() ) );
-				}
-				set_transient( 'doorman_ai_provider_check', $check, 10 * MINUTE_IN_SECONDS );
+				$check = $health->check( 'test' );
+			}
+			$state = $health->state();
+			if ( $state['broken'] ) {
+				$check = array(
+					false,
+					/* translators: 1: time since, 2: what went wrong, 3: what to do */
+					sprintf( __( 'Not answering visitors since %1$s ago. %2$s %3$s', 'doorman-ai' ), human_time_diff( $state['since'] ), ProviderHealth::describe( $state['kind'], $state['status'], $state['channel'], $state['host'] ), ProviderHealth::todo( $state['kind'], (string) $p->setting( 'model' ), $state['host'] ) ),
+				);
 			}
 			$rows[] = array( (bool) $check[0], __( 'AI provider', 'doorman-ai' ), esc_html( (string) $check[1] ) );
 		}
@@ -384,6 +399,42 @@ final class Admin {
 				esc_html( trim( (string) ( $r['topic'] ?? '' ) . ( '' !== (string) ( $r['notes'] ?? '' ) ? ' (' . $r['notes'] . ')' : '' ) ) ),
 				esc_html( (string) ( $r['when'] ?? '' ) ),
 				'1' === ( $r['mailed'] ?? '' ) ? esc_html__( 'Yes', 'doorman-ai' ) : esc_html__( 'No: check your site\'s email sending', 'doorman-ai' )
+			);
+		}
+		echo '</tbody></table>';
+	}
+
+	/** The latest times the AI provider stopped and started answering. */
+	private function alerts(): void {
+		$rows = $this->plugin->health()->recent();
+		if ( ! $rows ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Recent AI provider alerts', 'doorman-ai' ) . '</h2>';
+		echo '<table class="widefat striped" style="max-width:900px"><thead><tr>';
+		foreach ( array( __( 'When', 'doorman-ai' ), __( 'What happened', 'doorman-ai' ), __( 'Emailed', 'doorman-ai' ) ) as $head ) {
+			echo '<th>' . esc_html( $head ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		foreach ( $rows as $r ) {
+			$at     = strtotime( (string) ( $r['at'] ?? '' ) );
+			$status = '' !== (string) ( $r['status'] ?? '' ) ? (int) $r['status'] : null;
+			if ( 'up' === ( $r['type'] ?? '' ) ) {
+				$since = (int) ( $r['since'] ?? 0 );
+				/* translators: %s: how long it was down */
+				$what = __( 'Answering again.', 'doorman-ai' ) . ( $since && $at ? ' ' . sprintf( __( 'It was down for %s.', 'doorman-ai' ), human_time_diff( $since, $at ) ) : '' );
+			} else {
+				$what = ProviderHealth::describe( (string) ( $r['kind'] ?? '' ), $status, (string) ( $r['channel'] ?? '' ), (string) ( $r['host'] ?? '' ) );
+				if ( '' !== (string) ( $r['detail'] ?? '' ) ) {
+					$what .= ' ' . __( 'The provider said:', 'doorman-ai' ) . ' ' . $r['detail'];
+				}
+			}
+			$mailed = (string) ( $r['mailed'] ?? '' );
+			printf(
+				'<tr><td style="width:170px">%s</td><td>%s</td><td style="width:200px">%s</td></tr>',
+				esc_html( $at ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $at ) : '' ),
+				esc_html( $what ),
+				esc_html( '1' === $mailed ? __( 'Yes', 'doorman-ai' ) : ( '0' === $mailed ? __( 'No: check your site\'s email sending', 'doorman-ai' ) : __( 'No', 'doorman-ai' ) ) )
 			);
 		}
 		echo '</tbody></table>';
