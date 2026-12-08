@@ -1,9 +1,139 @@
-# Doorman.ai
+# Doorman.ai for WordPress
 
-A WordPress plugin: a chat and voice assistant for a site's visitors, and a Personal Agent Protocol endpoint for their AI agents.
+This plugin connects a WordPress site to a [Doorman.ai server](https://github.com/drmn-ai/doorman-server). Visitors get a chat and voice assistant. Their personal AI agents get a Personal Agent Protocol endpoint on the same site, at `/.well-known/poppy.json`. With WooCommerce, a customer can connect their own agent to their account so it can look up that customer's orders. Lookup is read-only.
 
-The chat button sits at the bottom right. **Settings → Doorman.ai → On your website → Widget position** moves it to the bottom left, bottom center, middle right, or middle left, clear of another chat bubble. A page can override that with the `doorman_ai_widget_position` filter.
+The assistant runs inside WordPress. It does not ship with a customer hostname, an API key, or a private server URL. Every key and every provider address comes from **Settings → Doorman.ai**, or from a constant in `wp-config.php`. The default provider address is xAI's public API (`https://api.x.ai/v1`), which you can change.
 
-To set it up, see [Installing Doorman.ai](docs/install.md) and, for shops, [WooCommerce order lookup](docs/woocommerce.md). See `readme.txt` for what it does, `docs/TESTING.md` for running the protocol validator, and `tests/` for the unit tests (`php tests/run.php`). `php tests/wordpress/run.php /path/to/wordpress` runs the database tests (the move from Open Concierge, with many page loads at once, and the table repair) against a throwaway WordPress with Doorman.ai active.
+[doorman-server](https://github.com/drmn-ai/doorman-server) is the Doorman.ai server for a site that does not run this plugin. It answers on its own host. This plugin does not call that process; it is the WordPress way to run the assistant, including WordPress accounts and WooCommerce. Install guides for both are at [https://drmn.ai/docs](https://drmn.ai/docs).
 
-`tests/e2e/` holds the end-to-end test of agent sign-in and the order lookup: it signs in as two customers, runs Direct and Device Sign-In with the validator's test agent, and checks which orders each conversation can see. `tests/woocommerce/orders.php` covers refunds, long order histories, and shipment tracking plugins, in both order storage modes. See `docs/TESTING.md`.
+## Requirements
+
+| | |
+|---|---|
+| WordPress | 6.4 or later |
+| PHP | 8.1 or later |
+| HTTPS | Required for voice and for personal agents. Chat works without it. |
+| Permalinks | Any structure other than Plain, for personal agents |
+| Domain name | A real hostname, not a bare IP address, for personal agents |
+| AI provider | An API key for an OpenAI-style chat completions API. Voice currently needs xAI. |
+| Database | The WordPress database user must be allowed to create and alter tables |
+| WooCommerce | Optional. Turns on read-only order lookup for a signed-in agent |
+
+## Install
+
+Doorman.ai is distributed as a GitHub Release, not from WordPress.org.
+
+1. Download [doorman-ai.zip](https://github.com/drmn-ai/wp-doorman-ai/releases/latest/download/doorman-ai.zip).
+2. In WordPress, go to **Plugins → Add New → Upload Plugin**.
+3. Choose the zip, click **Install Now**, then **Activate**.
+
+The zip contains a single folder, `doorman-ai/`. Do not rename it: WordPress uses that folder name to recognize the plugin on later updates. Upload a newer zip the same way and choose **Replace current with uploaded**. Settings and data are kept.
+
+WordPress then opens **Settings → Doorman.ai**. The **Settings** link on the Plugins screen goes to the same page.
+
+## Configuration
+
+Everything is stored in the `doorman_ai_settings` option, except the API key when you set it in `wp-config.php`. Saving the page is a WordPress settings form: it checks the settings nonce and the `manage_options` capability, and each field is sanitized.
+
+To keep the key out of the database, define one of these in `wp-config.php`. The settings page then hides the key field. The older name still works after the rename from Open Concierge.
+
+```php
+define( 'DOORMAN_AI_API_KEY', 'your-key' );
+// define( 'OPEN_CONCIERGE_API_KEY', 'your-key' );
+```
+
+### AI provider
+
+| Setting | Default | What it does |
+|---|---|---|
+| API key | empty | The provider key. Stored in the database, or read from the constant above. The field shows only the last four characters after it is saved. |
+| Chat model | `grok-4.7` | Model name sent to the chat completions API. |
+| API address | `https://api.x.ai/v1` | Any provider with an OpenAI-style `POST {address}/chat/completions` works for chat. Voice needs xAI (`https://api.x.ai/v1`). HTTPS only. |
+
+### On your website
+
+| Setting | Default | What it does |
+|---|---|---|
+| Chat | on | Shows the chat assistant to visitors. |
+| Voice | on | Lets visitors talk to the assistant. Shown only over HTTPS, with a key, when the API address is xAI. |
+| Assistant name | empty | Shown in the widget and to personal agents. Without it, the widget is titled "*site name* assistant". |
+| Greeting | empty | First message in the widget. Without it: "Hi! Ask me anything about *site name*." |
+| Instructions | empty | Tone, hours, what to recommend, what never to say. The assistant already answers from public pages, posts, and products. |
+| Color | `#1f2937` | Widget color, and the main button on the sign-in pages. |
+| Widget position | Bottom right | Bottom right, bottom left, bottom center, middle right, or middle left. On a narrow screen the middle positions drop to the bottom of that side. |
+| Voice | `eve` | Voice name. |
+| Voice model | `grok-voice-latest` | Voice model. |
+
+A page can override the position with the `doorman_ai_widget_position` filter. Any link to `#doorman-chat`, or any element with the class `doorman-ai-open`, opens the chat.
+
+### For personal AI agents
+
+| Setting | Default | What it does |
+|---|---|---|
+| Personal Agent Protocol | on | Publishes `/.well-known/poppy.json` and the conversation endpoint so agents can find the site and ask questions. |
+| Account sign-in | on | Lets a visitor connect their agent to their WordPress account. With WooCommerce, that agent can read the account's own orders. Agents cannot change, cancel, or place orders. |
+| What the assistant can help with | empty | Published in `poppy.json` so agents can decide whether to ask. |
+| When an agent asks for a person | empty | There is no live handoff. The assistant says this instead. |
+| Blocked agents | empty | One host per line. Requests from those agents are refused. |
+
+### Spending limits
+
+| Setting | Default | What it does |
+|---|---|---|
+| Replies per day | 500 | Chat and agent replies combined. After this, the assistant says it is done for the day. |
+| Longest reply (tokens) | 1500 | Cap on one chat or agent reply. 0 means no cap. With xAI, Grok also reasons at low effort. |
+| Voice calls per day | 40 | Across all visitors. Counts reset at midnight UTC. |
+| Minutes per voice call | 5 | Between 1 and 25. The widget ends the call after this long. |
+
+The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the provider, voice, the database tables, and how many replies were used today.
+
+Longer guides: [Installing Doorman.ai](docs/install.md) and [WooCommerce order lookup](docs/woocommerce.md).
+
+## How this relates to doorman-server
+
+[doorman-server](https://github.com/drmn-ai/doorman-server) is the Doorman.ai server for a site that does not run this plugin. One deployment can answer for several sites, each on its own subdomain, with pages read from the site's sitemap. It does not sign visitors in and it does not read orders.
+
+This plugin is the same assistant inside WordPress. It reads the site's own public content, serves the discovery file on the site's own host, and can use WordPress accounts and WooCommerce. It calls the AI provider you configure. It does not call doorman-server, and doorman-server does not call this plugin.
+
+Both are documented at [https://drmn.ai/docs](https://drmn.ai/docs).
+
+## Development
+
+```sh
+php -l doorman-ai.php          # and the other PHP files
+php tests/run.php              # core unit tests, no WordPress
+```
+
+`php tests/wordpress/run.php /path/to/wordpress` runs the database tests against a throwaway WordPress with Doorman.ai active. `tests/e2e/` and `tests/woocommerce/orders.php` need that kind of site too. See [docs/TESTING.md](docs/TESTING.md).
+
+`scripts/build-zip.sh` writes `doorman-ai.zip` in the repository root. It checks that the plugin header, `DOORMAN_AI_VERSION`, and the readme.txt Stable tag are the same version, and that the zip has a single top-level `doorman-ai/` folder. The zip leaves out `.git`, `.github`, `tests`, `docs`, `scripts`, and `node_modules`.
+
+## Releasing
+
+1. Set the same version in three places: the `Version` header in `doorman-ai.php`, the `DOORMAN_AI_VERSION` constant, and `Stable tag` in `readme.txt`.
+2. Tag that version and push the tag. The tag must be `v` plus the version, for example `v0.3.4`.
+
+```sh
+git tag v0.3.4
+git push origin v0.3.4
+```
+
+The [Release workflow](.github/workflows/release.yml) runs on every tag that starts with `v`. It refuses the tag when it does not match those three version strings, builds `doorman-ai.zip`, and attaches the zip to a GitHub Release.
+
+The stable download URL is:
+
+https://github.com/drmn-ai/wp-doorman-ai/releases/latest/download/doorman-ai.zip
+
+## Security
+
+Report a vulnerability through [GitHub private security advisories](https://github.com/drmn-ai/wp-doorman-ai/security/advisories/new). Please do not open a public issue for a security problem.
+
+The API key is an administrator setting. It is not exposed in the REST API. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug.
+
+## License
+
+Copyright (C) 2026 Arnaud C. Budkiewicz.
+
+The plugin is free software, licensed under [GPL-2.0-or-later](https://www.gnu.org/licenses/gpl-2.0.html). See [LICENSE](LICENSE).
+
+Bundled libraries keep their own licenses: phpseclib and paragonie/constant_time_encoding are MIT. Their license files are in `lib/`.

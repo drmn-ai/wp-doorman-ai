@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /** The tables the core needs. Written in MySQL's dialect, which WordPress and most PHP platforms use. */
 final class Schema {
 

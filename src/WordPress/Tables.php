@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\WordPress;
 
+defined( 'ABSPATH' ) || exit;
+
 use DoormanAi\Core\Schema;
 
 final class Tables {

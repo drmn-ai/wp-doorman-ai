@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Keeps `poppy.json` on one host.
  *

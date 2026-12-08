@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /** A SQL database. Statements use `?` placeholders only. */
 interface Db {
 	/** Table name prefix, such as `wp_doormanai_`. */

@@ -58,7 +58,7 @@ check( null !== $e && 'invalid_session' === $e->error() && 400 === $e->status(),
 check( null === replay_error( $guard, 'jti-2' ), 'another jti is accepted' );
 check( null === replay_error( $guard, 'jti-1', 2000 ), 'an expired jti is forgotten' );
 
-// The lenassecrets.com failure: the jtis table is gone, and the first Session JWT was called a replay.
+// A site whose jtis table is gone: the first Session JWT must not be called a replay.
 $e = replay_error( new ReplayGuard( new FakeJtiDb( false ) ), 'jti-1' );
 check( null !== $e && 'server_error' === $e->error() && 500 === $e->status(), 'a missing table is a server error, not a replay' );
 check( null !== $e && ! str_contains( $e->getMessage(), 'already used' ), 'a missing table is not reported as already used' );

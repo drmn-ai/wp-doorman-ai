@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Fetches and caches a Personal Agent's client metadata document and key set (spec 4.1).
  */

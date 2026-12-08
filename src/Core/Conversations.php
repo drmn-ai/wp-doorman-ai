@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Personal Agent Protocol conversations (spec section 8): the six requests, the event log,
  * request ID deduplication, state, handoff, closing, and Direct Conversations.

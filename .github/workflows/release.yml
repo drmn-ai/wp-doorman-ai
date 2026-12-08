@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Ensure PHP
+        run: |
+          set -euo pipefail
+          if ! command -v php >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y php-cli
+          fi
+          php -v
+
+      - name: Check version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          header="$(php -r 'preg_match("/^[ \t]*\*[ \t]*Version:[ \t]*(\S+)/m", file_get_contents("doorman-ai.php"), $m) || exit(1); echo $m[1];')"
+          constant="$(php -r 'preg_match("/define\(\s*\x27DOORMAN_AI_VERSION\x27\s*,\s*\x27([^\x27]+)\x27/", file_get_contents("doorman-ai.php"), $m) || exit(1); echo $m[1];')"
+          stable="$(php -r 'preg_match("/^Stable tag:[ \t]*(\S+)/m", file_get_contents("readme.txt"), $m) || exit(1); echo $m[1];')"
+          echo "tag=${tag} header=${header} constant=${constant} stable=${stable}"
+          if [[ "$tag" != "$header" || "$tag" != "$constant" || "$tag" != "$stable" ]]; then
+            echo "The tag, plugin header, DOORMAN_AI_VERSION, and readme.txt Stable tag must be the same version." >&2
+            exit 1
+          fi
+
+      - name: Build doorman-ai.zip
+        run: bash scripts/build-zip.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" doorman-ai.zip \
+            --title "$GITHUB_REF_NAME" \
+            --notes "$(printf '%s\n' \
+              "Doorman.ai ${ver} for WordPress." \
+              "" \
+              "Install from Plugins → Add New → Upload Plugin, using the doorman-ai.zip asset on this release." \
+              "" \
+              "Stable download: https://github.com/drmn-ai/wp-doorman-ai/releases/latest/download/doorman-ai.zip")"

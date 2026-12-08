@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\WordPress;
 
+defined( 'ABSPATH' ) || exit;
+
 use DoormanAi\Core\AgentDirectory;
 use DoormanAi\Core\AuthServer;
 use DoormanAi\Core\ChatBrain;

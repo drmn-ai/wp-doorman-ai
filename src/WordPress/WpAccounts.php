@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\WordPress;
 
+defined( 'ABSPATH' ) || exit;
+
 use DoormanAi\Core\Accounts;
 
 final class WpAccounts implements Accounts {

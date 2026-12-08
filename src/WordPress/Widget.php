@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\WordPress;
 
+defined( 'ABSPATH' ) || exit;
+
 final class Widget {
 
 	public function __construct( private Plugin $plugin ) {}

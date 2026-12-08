@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace DoormanAi\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Writes replies with any chat-completions API in the OpenAI format: xAI (Grok), OpenAI,
  * and the many providers and gateways that copy it.
