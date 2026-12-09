@@ -212,7 +212,8 @@ final class ProviderHealth {
 		if ( ! $was['broken'] ) {
 			return; // A passing failure that never reached the threshold.
 		}
-		wp_clear_scheduled_hook( self::PROBE_HOOK );
+		// The hourly check stays scheduled: a newer outage may already count on it, and it does
+		// nothing once the provider answers.
 		delete_transient( 'doorman_ai_provider_check' );
 		$entry            = $this->entry( 'up', $was );
 		$entry['channel'] = $channel;

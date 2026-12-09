@@ -325,8 +325,18 @@ sort( $caps );
 check( 60 === $writes && array( 'text', 'voice' ) === $caps, 'a change that loses sixty writes in a row still lands, and keeps what the other requests wrote' );
 $health->succeeded( 'web' );
 check( $health->broken(), 'so chat answering again still leaves voice open' );
+// A recovery leaves the hourly check in place, so an outage that opens right after still has it.
+update_option( ProviderHealth::OPTION, array( 'since' => $health->state()['since'] ) ); // Healthy, and the next outage still gets its own id.
+wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
+$health->failed( $credit(), 'web' );
+$health->succeeded( 'web' );
+$health->failed( $credit(), 'web' );
+check( $health->broken() && 1 === probe_events(), 'an outage that opens just after a recovery keeps its hourly check' );
+$health->succeeded( 'web' );
+wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
+
 // A refused voice request keeps counting while chat answers, and the other way round.
-delete_option( ProviderHealth::OPTION );
+update_option( ProviderHealth::OPTION, array( 'since' => $health->state()['since'] ) );
 $refused = fn() => new ProviderError( 400, 'Invalid voice parameter', 'api.x.ai' );
 for ( $i = 1; $i < ProviderHealth::STREAK; $i++ ) {
 	$health->failed( $refused(), 'voice' );
