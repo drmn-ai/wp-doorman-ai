@@ -370,20 +370,29 @@ check( 1 === count( $ups ) && '1' === $ups[0]['mailed'], 'its recovery is logged
 remove_filter( 'pre_http_request', $answer, 10 );
 update_option( Plugin::OPTION, $saved_key );
 
-// Opening an outage keeps the email notes of a newer outage that a slower request already sees,
-// and of the outage just before it, whose recovery may still be reading them; older ones go.
-$since = (int) $since;
-$newer = ProviderHealth::NOTED . ( $since + 100 );
-$older = ProviderHealth::NOTED . ( $since - 100 );
-foreach ( array( $newer, $older ) as $name ) {
-	q( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $name ) );
+// Opening an outage keeps the email notes of every outage a request may still be finishing: one
+// whose next outage began less than an hour ago, however many outages came since. Older ones go.
+$since   = (int) $since;
+$notes   = fn( int $at ) => ProviderHealth::NOTED . $at;
+$seed    = function ( int $at ) use ( $wpdb, $notes ) {
+	q( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $notes( $at ) ) );
+};
+$ancient = $since - 3 * HOUR_IN_SECONDS;
+$settled = $since - 2 * HOUR_IN_SECONDS;
+$seed( $ancient );
+$seed( $settled );
+$seed( $since + 100 );
+check( null !== option( $notes( $since ) ), 'the voice outage that just ended has its email note' );
+$health->failed( $credit(), 'web' );                 // Outage B opens just after A (the voice outage)...
+$health->succeeded( 'web' );                         // ...and ends...
+$health->failed( $credit(), 'web' );                 // ...and C opens, while A's recovery may still be running.
+check( null !== option( $notes( $since ) ), 'an outage two outages back keeps its note while its recovery may still be running' );
+check( null !== option( $notes( $since + 100 ) ), 'a newer outage keeps its notes' );
+check( null !== option( $notes( $settled ) ), 'the last outage before one that began over an hour ago keeps its note' );
+check( null === option( $notes( $ancient ) ), 'older outages lose theirs' );
+foreach ( array( $settled, $since + 100 ) as $at ) {
+	delete_option( $notes( $at ) );
 }
-check( null !== option( ProviderHealth::NOTED . $since ), 'the voice outage that just ended has its email note' );
-$health->failed( $credit(), 'web' );
-check( null !== option( $newer ), 'opening an outage keeps the notes of a newer one' );
-check( null !== option( ProviderHealth::NOTED . $since ), 'and of the outage just before it' );
-check( null === option( $older ), 'and drops older ones' );
-delete_option( $newer );
 $health->succeeded( 'web' );
 
 // Two requests adding to the alert list at the same moment both keep their entry.

@@ -37,6 +37,8 @@ final class ProviderHealth {
 	/** While broken, ask the provider again this often, so a fix is noticed without visitors. */
 	public const PROBE_EVERY = HOUR_IN_SECONDS;
 	private const KEEP = 30;
+	/** How long after the next outage began an outage's email notes are kept: longer than any request runs. */
+	private const SETTLED = HOUR_IN_SECONDS;
 	/**
 	 * How long, in seconds, a change keeps being read and tried again when other requests keep
 	 * writing first. Every request that writes takes the same named lock, so in practice the first
@@ -139,8 +141,7 @@ final class ProviderHealth {
 		);
 		$opened = $opened && $written;
 		if ( $opened ) {
-			// Keep the outage just before this one too: its recovery may still be reading its notes.
-			$this->forgetOutages( (int) $previous );
+			$this->forgetOutages( array( (int) $previous, (int) $state['since'] ), $now );
 		}
 		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now, (int) $state['since'] );
 
@@ -462,17 +463,33 @@ final class ProviderHealth {
 	}
 
 	/**
-	 * Drops the notes of outages older than the one that began at $since, when it opens. Notes of
-	 * this outage, and of any newer one a slower request already sees, are kept.
+	 * Drops the email notes of outages that no request can still need. An outage ended before the
+	 * next one began, so once the next one began more than an hour ago, longer than any request
+	 * runs, nothing can still be reading its notes. $known lists outages the caller knows of (the
+	 * one that just opened and the one before it), which may have no notes of their own.
+	 *
+	 * @param int[] $known
 	 */
-	private function forgetOutages( int $since ): void {
+	private function forgetOutages( array $known, int $now ): void {
 		global $wpdb;
-		$sql = array();
+		$rows = array();
 		foreach ( array( self::NOTED, self::UP_CLAIM ) as $prefix ) {
-			$sql[] = $wpdb->prepare( '( option_name LIKE %s AND CAST( SUBSTRING( option_name, %d ) AS UNSIGNED ) < %d )', $wpdb->esc_like( $prefix ) . '%', strlen( $prefix ) + 1, $since );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $prefix ) . '%' ) ) as $name ) {
+				$rows[ $name ] = (int) substr( $name, strlen( $prefix ) );
+			}
 		}
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
-		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE " . implode( ' OR ', $sql ) );
+		$settled = array_filter( array_merge( $known, array_values( $rows ) ), fn( $since ) => $since > 0 && $since <= $now - self::SETTLED );
+		if ( ! $settled ) {
+			return;
+		}
+		$before = max( $settled ); // Every outage older than this one ended more than an hour ago.
+		$old    = array_keys( array_filter( $rows, fn( $since ) => $since < $before ) );
+		foreach ( array_chunk( $old, 100 ) as $chunk ) {
+			$in = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ( {$in} )", $chunk ) );
+		}
 	}
 
 	/**
