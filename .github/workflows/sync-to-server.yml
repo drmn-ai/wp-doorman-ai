@@ -1,0 +1,112 @@
+name: Sync to doorman-server
+
+# After a merge to main here: copy changed widget files to doorman-server, and have Claude Code port the
+# merged pull request's shared behavior to doorman-server's TypeScript. Each opens a pull request there for
+# review; nothing merges by itself. Setup and safety notes: .github/sync/README.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Plugin pull request number to port (empty: only compare the widget files)"
+        required: false
+        default: ""
+
+concurrency:
+  group: sync-to-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PLUGIN_REPO: drmn-ai/wp-doorman-ai
+  SERVER_REPO: drmn-ai/doorman-server
+
+jobs:
+  sync:
+    if: ${{ vars.DOORMAN_SYNC_APP_ID != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: doorman
+          POSTGRES_PASSWORD: doorman
+          POSTGRES_DB: doorman_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - name: Get the sync app's token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DOORMAN_SYNC_APP_ID }}
+          private-key: ${{ secrets.DOORMAN_SYNC_APP_PRIVATE_KEY }}
+          owner: drmn-ai
+          repositories: wp-doorman-ai,doorman-server
+
+      # This repository stores Git objects as SHA-256, which actions/checkout can't fetch.
+      - name: Check out both repositories
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+          git init -q --object-format=sha256 -b main scripts
+          git -C scripts -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 "https://github.com/${PLUGIN_REPO}.git" refs/heads/main
+          git -C scripts checkout -q --detach FETCH_HEAD
+          source scripts/.github/sync/common.sh
+          clone_repo "$PLUGIN_REPO" "$RUNNER_TEMP/plugin" sha256
+          clone_repo "$SERVER_REPO" "$RUNNER_TEMP/server" sha1
+
+      - name: Decide what to sync
+        id: what
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          INPUT_PR: ${{ github.event.inputs.pr }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "widget=1" >>"$GITHUB_OUTPUT"
+            echo "pr=${INPUT_PR}" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Sync the widget only when this push changed it, so a newer widget on the server isn't overwritten.
+          widget="$(jq '[.commits[]? | (.added + .modified)[]] | any(. == "assets/widget.js" or . == "assets/mic-worklet.js")' "$GITHUB_EVENT_PATH")"
+          echo "widget=$([[ "$widget" == true ]] && echo 1 || echo 0)" >>"$GITHUB_OUTPUT"
+          pr="$(gh api "repos/${PLUGIN_REPO}/commits/${GITHUB_SHA}/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty' || true)"
+          echo "pr=${pr}" >>"$GITHUB_OUTPUT"
+
+      - name: Sync widget files
+        if: ${{ steps.what.outputs.widget == '1' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: scripts/.github/sync/widget.sh to-server "$RUNNER_TEMP/plugin" "$RUNNER_TEMP/server"
+
+      - name: Set up Node.js
+        if: ${{ steps.what.outputs.pr != '' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install doorman-server and Claude Code
+        if: ${{ steps.what.outputs.pr != '' }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/server" && git reset -q --hard origin/main && npm ci --no-audit --no-fund
+          npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION:-2.1.332}"
+
+      - name: Port the merged pull request
+        if: ${{ steps.what.outputs.pr != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TEST_DATABASE_URL: postgres://doorman:doorman@localhost:5432/doorman_test
+        run: scripts/.github/sync/port.sh to-server "${{ steps.what.outputs.pr }}" "$RUNNER_TEMP/plugin" "$RUNNER_TEMP/server"
