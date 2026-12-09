@@ -15,8 +15,11 @@ final class ProviderError extends \RuntimeException {
 	public const LASTING = array( 'credit', 'key', 'model' );
 
 	private string $detail;
+	private string $kind;
 
 	public function __construct( private ?int $httpStatus, string $body = '', private string $host = '' ) {
+		// Classified from the whole body: a long message can push the error code past the stored start.
+		$this->kind   = self::classify( $httpStatus, $body );
 		$this->detail = mb_substr( trim( (string) preg_replace( '/\s+/u', ' ', $body ) ), 0, 300 );
 		parent::__construct( 'The AI provider returned ' . ( $httpStatus ?? 'no response' ) . '.' );
 	}
@@ -35,7 +38,7 @@ final class ProviderError extends \RuntimeException {
 	}
 
 	public function kind(): string {
-		return self::classify( $this->httpStatus, $this->detail );
+		return $this->kind;
 	}
 
 	/**

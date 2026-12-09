@@ -47,7 +47,7 @@ final class ProviderHealth {
 	// ---------------------------------------------------------------- state
 
 	/**
-	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>}
+	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>,scoped:array<string,int>}
 	 */
 	public function state(): array {
 		$state = get_option( self::OPTION, array() );
@@ -56,7 +56,7 @@ final class ProviderHealth {
 
 	/**
 	 * @param array<string,mixed> $state
-	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>}
+	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>,scoped:array<string,int>}
 	 */
 	private static function normalize( array $state ): array {
 		return array(
@@ -70,6 +70,9 @@ final class ProviderHealth {
 			'last'     => (int) ( $state['last'] ?? 0 ),
 			'streak'   => (int) ( $state['streak'] ?? 0 ),
 			'caps'     => self::caps( $state ),
+			// Failures in a row of a problem that belongs to chat or to voice alone, per capability,
+			// so an answer from the other one doesn't start the count again.
+			'scoped'   => array_filter( array_map( 'intval', array_intersect_key( (array) ( $state['scoped'] ?? array() ), array( 'text' => 1, 'voice' => 1 ) ) ) ),
 		);
 	}
 
@@ -108,14 +111,18 @@ final class ProviderHealth {
 				// every capability that has one open, so one working again doesn't hide the other.
 				// Other kinds of problem come and go on top of these without clearing them.
 				$state['caps'] = $state['broken'] || $state['streak'] > 1 ? $state['caps'] : array();
-				if ( in_array( $kind, self::SCOPED, true ) ) {
-					$state['caps'] = array_values( array_unique( array_merge( $state['caps'], array( self::capability( $channel ) ) ) ) );
+				$scoped = in_array( $kind, self::SCOPED, true );
+				$cap    = self::capability( $channel );
+				if ( $scoped ) {
+					$state['caps']           = array_values( array_unique( array_merge( $state['caps'], array( $cap ) ) ) );
+					$state['scoped'][ $cap ] = ( $state['scoped'][ $cap ] ?? 0 ) + 1;
 				}
 				$state['kind']   = $kind;
 				$state['status'] = $error->httpStatus();
 				$state['detail'] = $error->detail();
 				$state['host']   = $error->host();
-				if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $state['streak'] >= self::STREAK ) ) {
+				$repeated = $state['streak'] >= self::STREAK || ( $scoped && $state['scoped'][ $cap ] >= self::STREAK );
+				if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $repeated ) ) {
 					$state['broken'] = true;
 					$state['since']  = max( $now, $state['since'] + 1 ); // Each outage its own, even one in the same second.
 					$opened          = true;
@@ -141,8 +148,10 @@ final class ProviderHealth {
 						$entry['mailed'] = $this->mailDown( $state ) ? '1' : '0';
 						$this->log( $entry );
 						if ( '1' === $entry['mailed'] && ! $this->markNotified( (int) $state['since'] ) && $this->claimUp( (int) $state['since'] ) ) {
-							// It answered again while this email was going out: say so too.
-							$this->mailUp( $state );
+							// It answered again while this email was going out: say so too, on that recovery's entry.
+							$up           = $this->entry( 'up', $state );
+							$up['mailed'] = $this->mailUp( $state ) ? '1' : '0';
+							$this->log( $up );
 						}
 					}
 				);
@@ -155,24 +164,26 @@ final class ProviderHealth {
 
 	/** Records a successful call. Cheap when nothing was wrong: one read of an autoloaded option. */
 	public function succeeded( string $channel ): void {
+		$cap   = self::capability( $channel );
 		$state = $this->state();
-		if ( ! $state['broken'] && 0 === $state['streak'] ) {
+		if ( ! $state['broken'] && 0 === $state['streak'] && empty( $state['scoped'][ $cap ] ) ) {
 			return;
 		}
 		$was     = null;
 		$cleared = false;
 		$this->change(
-			function ( array $state ) use ( $channel, &$was, &$cleared ): ?array {
+			function ( array $state ) use ( $cap, &$was, &$cleared ): ?array {
 				$was     = $state;
 				$cleared = false;
-				if ( ! $state['broken'] && 0 === $state['streak'] ) {
+				if ( ! $state['broken'] && 0 === $state['streak'] && empty( $state['scoped'][ $cap ] ) ) {
 					return null;
 				}
+				// A voice call working says nothing about a chat model that doesn't exist, or about
+				// voice requests that keep being refused, and the other way round.
+				unset( $state['scoped'][ $cap ] );
 				if ( $state['broken'] && $state['caps'] ) {
-					// A voice call working says nothing about a chat model that doesn't exist, and the other way round.
-					$cap = self::capability( $channel );
 					if ( ! in_array( $cap, $state['caps'], true ) ) {
-						return null;
+						return $state === $was ? null : $state;
 					}
 					$state['caps'] = array_values( array_diff( $state['caps'], array( $cap ) ) );
 					if ( $state['caps'] ) {
@@ -225,8 +236,12 @@ final class ProviderHealth {
 			return array( false, __( 'No API key is set. Add one under AI provider.', 'doorman-ai' ) );
 		}
 		$state = $this->state();
-		if ( $state['broken'] && in_array( 'voice', $state['caps'], true ) && $this->plugin->voiceReady() ) {
-			$this->voiceToken(); // Voice failed on its own, so ask voice too, whatever chat answers.
+		if ( $state['broken'] && in_array( 'voice', $state['caps'], true ) ) {
+			if ( $this->plugin->voiceReady() ) {
+				$this->voiceToken(); // Voice failed on its own, so ask voice too, whatever chat answers.
+			} else {
+				$this->dropVoice(); // Voice isn't offered any more, so its problem no longer keeps the assistant down.
+			}
 		}
 		try {
 			$answer = $this->plugin->chatBrain()->reply( array( array( 'role' => 'user', 'content' => 'Reply with the single word: ready' ) ), array( 'channel' => 'web' ) );
@@ -259,6 +274,23 @@ final class ProviderHealth {
 		if ( $this->broken() ) {
 			$this->scheduleProbe();
 		}
+	}
+
+	/**
+	 * Takes voice's own problem off an outage once voice isn't offered, without counting it as a
+	 * success: the outage then ends with chat's next answer, or at once when chat is fine.
+	 */
+	private function dropVoice(): void {
+		$this->change(
+			function ( array $state ): ?array {
+				if ( ! in_array( 'voice', $state['caps'], true ) ) {
+					return null;
+				}
+				$state['caps'] = array_values( array_diff( $state['caps'], array( 'voice' ) ) );
+				unset( $state['scoped']['voice'] );
+				return $state;
+			}
+		);
 	}
 
 	/** The hourly check while broken. */
@@ -311,50 +343,71 @@ final class ProviderHealth {
 	 *
 	 * @param callable(array):?array $change Returns the new state, or null to leave it as it is.
 	 * @param bool|null $written Set to whether the new state was written.
-	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>} The state as it now stands.
+	 * @return array{broken:bool,kind:string,status:?int,channel:string,detail:string,host:string,since:int,last:int,streak:int,caps:list<string>,scoped:array<string,int>} The state as it now stands.
 	 */
 	private function change( callable $change, ?bool &$written = null ): array {
+		$now = self::swap(
+			self::OPTION,
+			'yes',
+			function ( $stored ) use ( $change ): ?array {
+				return $change( self::normalize( is_array( $stored ) ? $stored : array() ) );
+			},
+			$written
+		);
+		return self::normalize( is_array( $now ) ? $now : array() );
+	}
+
+	/**
+	 * Changes one option in a step no other request can split. $edit gets the stored value (null
+	 * when there is none) and returns the new one, or null to leave it. Returns the value as it
+	 * now stands.
+	 *
+	 * @param callable(mixed):mixed $edit
+	 * @return mixed
+	 */
+	private static function swap( string $name, string $autoload, callable $edit, ?bool &$written = null ) {
 		global $wpdb;
 		$written = false;
 		$quiet   = $wpdb->suppress_errors(); // Not every database has named locks; the compare-and-swap still holds.
-		$lock    = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $wpdb->prefix . self::OPTION ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$lock    = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $wpdb->prefix . $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->suppress_errors( $quiet );
 		try {
 			for ( $try = 1; ; ++$try ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) );
-				$stored = is_string( $raw ) ? maybe_unserialize( $raw ) : array();
-				$state  = self::normalize( is_array( $stored ) ? $stored : array() );
-				$next   = $change( $state );
+				$raw    = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+				$stored = is_string( $raw ) ? maybe_unserialize( $raw ) : null;
+				$next   = $edit( $stored );
 				if ( null === $next ) {
-					return $state;
+					return $stored;
 				}
 				$value = maybe_serialize( $next );
 				if ( $value === $raw ) {
 					$written = true;
-					return self::normalize( $next );
+					return $next;
 				}
 				if ( null === $raw ) {
-					$won = self::insertOnce( self::OPTION, $value, 'yes' );
+					$won = self::insertOnce( $name, $value, $autoload );
 				} else {
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-					$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", $value, self::OPTION, $raw ) );
+					$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", $value, $name, $raw ) );
 				}
-				wp_cache_delete( self::OPTION, 'options' );
+				wp_cache_delete( $name, 'options' );
 				wp_cache_delete( 'alloptions', 'options' );
 				wp_cache_delete( 'notoptions', 'options' );
 				if ( $won ) {
 					$written = true;
-					return self::normalize( $next );
+					return $next;
 				}
 				if ( $try >= self::TRIES ) {
-					return $this->state();
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$raw = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+					return is_string( $raw ) ? maybe_unserialize( $raw ) : null;
 				}
 				usleep( 2000 * $try );
 			}
 		} finally {
 			if ( '1' === (string) $lock ) {
-				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $wpdb->prefix . self::OPTION ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $wpdb->prefix . $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			}
 		}
 	}
@@ -399,11 +452,18 @@ final class ProviderHealth {
 		return self::insertOnce( self::UP_CLAIM . $since, '1' );
 	}
 
-	/** Drops the notes of earlier outages when the one that began at $since opens, and keeps its own. */
+	/**
+	 * Drops the notes of outages older than the one that began at $since, when it opens. Notes of
+	 * this outage, and of any newer one a slower request already sees, are kept.
+	 */
 	private function forgetOutages( int $since ): void {
 		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE ( option_name LIKE %s OR option_name LIKE %s ) AND option_name NOT IN ( %s, %s )", $wpdb->esc_like( self::NOTED ) . '%', $wpdb->esc_like( self::UP_CLAIM ) . '%', self::NOTED . $since, self::UP_CLAIM . $since ) );
+		$sql = array();
+		foreach ( array( self::NOTED, self::UP_CLAIM ) as $prefix ) {
+			$sql[] = $wpdb->prepare( '( option_name LIKE %s AND CAST( SUBSTRING( option_name, %d ) AS UNSIGNED ) < %d )', $wpdb->esc_like( $prefix ) . '%', strlen( $prefix ) + 1, $since );
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE " . implode( ' OR ', $sql ) );
 	}
 
 	/**
@@ -478,11 +538,33 @@ final class ProviderHealth {
 		);
 	}
 
-	/** @param array<string,string> $entry */
+	/**
+	 * Adds an alert to the list. Two requests logging at once both keep their entry. An outage
+	 * has one "answering again" entry: logging it again only fills in whether its email went out.
+	 *
+	 * @param array<string,string> $entry
+	 */
 	private function log( array $entry ): void {
-		$all = (array) get_option( self::LOG_OPTION, array() );
-		array_unshift( $all, $entry );
-		update_option( self::LOG_OPTION, array_slice( $all, 0, self::KEEP ), false );
+		self::swap(
+			self::LOG_OPTION,
+			'no',
+			function ( $all ) use ( $entry ): ?array {
+				$all = array_values( array_filter( (array) $all, 'is_array' ) );
+				if ( 'up' === $entry['type'] ) {
+					foreach ( $all as $i => $old ) {
+						if ( 'up' === ( $old['type'] ?? '' ) && (string) ( $old['since'] ?? '' ) === $entry['since'] ) {
+							if ( '' !== $entry['mailed'] && '' === (string) ( $old['mailed'] ?? '' ) ) {
+								$all[ $i ]['mailed'] = $entry['mailed'];
+								return $all;
+							}
+							return null;
+						}
+					}
+				}
+				array_unshift( $all, $entry );
+				return array_slice( $all, 0, self::KEEP );
+			}
+		);
 	}
 
 	/** @return array<int,array<string,string>> Newest first. */
@@ -647,8 +729,14 @@ final class ProviderHealth {
 		}
 		$state = $this->state();
 		if ( ! $state['broken'] ) {
-			if ( isset( $_GET['doorman_ai_checked'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$checked = isset( $_GET['doorman_ai_checked'] ) ? sanitize_key( wp_unslash( $_GET['doorman_ai_checked'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+			if ( '1' === $checked ) {
 				echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Doorman.ai: the assistant answered the test question. It\'s working.', 'doorman-ai' ) . '</p></div>';
+			} elseif ( '0' === $checked ) {
+				// It failed, but not often enough yet to call it an outage: say what the check found.
+				$result = get_transient( 'doorman_ai_provider_check' );
+				$words  = is_array( $result ) && isset( $result[1] ) ? (string) $result[1] : __( 'The test question failed.', 'doorman-ai' );
+				echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html( 'Doorman.ai: ' . $words ) . '</p></div>';
 			}
 			return;
 		}
@@ -705,9 +793,9 @@ final class ProviderHealth {
 			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'doorman-ai' ), 403 );
 		}
 		check_admin_referer( 'doorman_ai_recheck' );
-		$this->check( 'test' );
+		$ok   = $this->check( 'test' )[0];
 		$back = wp_get_referer();
-		wp_safe_redirect( add_query_arg( 'doorman_ai_checked', '1', $back ? $back : admin_url( 'options-general.php?page=doorman-ai' ) ) );
+		wp_safe_redirect( add_query_arg( 'doorman_ai_checked', $ok ? '1' : '0', $back ? $back : admin_url( 'options-general.php?page=doorman-ai' ) ) );
 		exit;
 	}
 }

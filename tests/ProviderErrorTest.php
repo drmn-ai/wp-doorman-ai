@@ -28,3 +28,5 @@ try {
 	check( ! str_contains( $e->detail(), "\n" ) && str_contains( $e->detail(), 'no credits left' ), 'the provider\'s words are kept on one line' );
 }
 check( 'model' === ProviderError::classify( 400, 'The model grok-4.7 does not exist or your team does not have access to it.' ), 'a dotted model name is still a missing model' );
+$long = new ProviderError( 429, '{"error":{"message":"' . str_repeat( 'Please try again in a little while. ', 20 ) . '","code":"insufficient_quota"}}', 'api.openai.com' );
+check( 'credit' === $long->kind() && mb_strlen( $long->detail() ) <= 300, 'a quota code after a long message is still out of credit, and the kept text stays short' );

@@ -325,6 +325,71 @@ sort( $caps );
 check( 10 === $writes && array( 'text', 'voice' ) === $caps, 'a change that loses ten writes in a row keeps what the other requests wrote' );
 $health->succeeded( 'web' );
 check( $health->broken(), 'so chat answering again still leaves voice open' );
+// A refused voice request keeps counting while chat answers, and the other way round.
+delete_option( ProviderHealth::OPTION );
+$refused = fn() => new ProviderError( 400, 'Invalid voice parameter', 'api.x.ai' );
+for ( $i = 1; $i < ProviderHealth::STREAK; $i++ ) {
+	$health->failed( $refused(), 'voice' );
+	$health->succeeded( 'web' );
+}
+check( ! $health->broken(), 'voice refused twice, with chat answering between, is not yet an outage' );
+$health->failed( $refused(), 'voice' );
+check( $health->broken() && array( 'voice' ) === $health->state()['caps'], 'the third voice refusal opens an outage for voice, though chat answered in between' );
+$health->succeeded( 'voice' );
+check( ! $health->broken(), 'voice answering again ends it' );
+
+// Once voice is switched off, voice's own outage no longer keeps the assistant down.
+$saved_key = (array) get_option( Plugin::OPTION, array() );
+update_option( Plugin::OPTION, array_merge( $saved_key, array( 'api_key' => 'test-key', 'voice_enabled' => 0 ) ) );
+$answer = function ( $pre, $args, $url ) {
+	return str_contains( (string) $url, 'chat/completions' )
+		? array( 'response' => array( 'code' => 200, 'message' => 'OK' ), 'headers' => array(), 'body' => wp_json_encode( array( 'choices' => array( array( 'message' => array( 'role' => 'assistant', 'content' => 'ready' ), 'finish_reason' => 'stop' ) ) ) ), 'cookies' => array() )
+		: new WP_Error( 'blocked', 'No other request expected in the test' );
+};
+add_filter( 'pre_http_request', $answer, 10, 3 );
+$before = count( $sent );
+$health->failed( new ProviderError( 404, 'model grok-voice-x not found', 'api.x.ai' ), 'voice' );
+check( $health->broken() && array( 'voice' ) === $health->state()['caps'], 'a missing voice model opens an outage for voice alone' );
+$since  = (string) $health->state()['since'];
+$result = $health->check( 'test' );
+check( $result[0] && ! $health->broken(), 'Check again ends that outage once voice is switched off and chat answers' );
+check( count( $sent ) === $before + 2 && str_contains( end( $sent ), 'again' ), 'and says so by email' );
+$ups = array_values( array_filter( (array) get_option( ProviderHealth::LOG_OPTION, array() ), fn( $e ) => 'up' === ( $e['type'] ?? '' ) && $since === (string) ( $e['since'] ?? '' ) ) );
+check( 1 === count( $ups ) && '1' === $ups[0]['mailed'], 'its recovery is logged once, with its email marked sent' );
+remove_filter( 'pre_http_request', $answer, 10 );
+update_option( Plugin::OPTION, $saved_key );
+
+// Opening an outage keeps the email notes of a newer outage that a slower request already sees.
+$since = (int) $since;
+$newer = ProviderHealth::NOTED . ( $since + 100 );
+q( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $newer ) );
+$health->failed( $credit(), 'web' );
+check( null !== option( $newer ), 'opening an outage keeps the notes of a newer one' );
+check( null === option( ProviderHealth::NOTED . $since ), 'and drops those of older ones' );
+delete_option( $newer );
+$health->succeeded( 'web' );
+
+// Two requests adding to the alert list at the same moment both keep their entry.
+$log    = new ReflectionMethod( ProviderHealth::class, 'log' );
+$busy   = false;
+$nested = function ( $sql ) use ( &$busy ) {
+	global $wpdb;
+	if ( ! $busy && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::LOG_OPTION . "'" ) ) {
+		$busy = true;
+		$raw  = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", ProviderHealth::LOG_OPTION ) );
+		$all  = (array) maybe_unserialize( (string) $raw );
+		array_unshift( $all, array( 'at' => '1', 'type' => 'down', 'kind' => 'rate', 'status' => '429', 'channel' => 'web', 'detail' => 'other request', 'host' => 'api.x.ai', 'since' => '1', 'mailed' => '' ) );
+		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", maybe_serialize( $all ), ProviderHealth::LOG_OPTION ) );
+	}
+	return $sql;
+};
+add_filter( 'query', $nested );
+$log->invoke( $health, array( 'at' => '2', 'type' => 'down', 'kind' => 'credit', 'status' => '402', 'channel' => 'web', 'detail' => 'this request', 'host' => 'api.x.ai', 'since' => '2', 'mailed' => '' ) );
+remove_filter( 'query', $nested );
+wp_cache_flush();
+$details = array_column( (array) get_option( ProviderHealth::LOG_OPTION, array() ), 'detail' );
+check( $busy && in_array( 'other request', $details, true ) && in_array( 'this request', $details, true ), 'two alerts logged at the same moment are both kept' );
+
 remove_filter( 'pre_wp_mail', $catch, 10 );
 update_option( Plugin::OPTION, $saved_set );
 foreach ( array( ProviderHealth::OPTION => $saved_health, ProviderHealth::LOG_OPTION => $saved_log ) as $name => $value ) {

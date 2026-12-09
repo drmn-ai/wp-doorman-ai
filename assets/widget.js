@@ -391,12 +391,31 @@ form svg { width: 18px; height: 18px; }
 	 * Puts text in an element, with each http(s) address as a link that opens in a new tab.
 	 * Built from text nodes and anchors, never HTML, so a reply can't inject markup.
 	 */
+	/**
+	 * Drops sentence punctuation from the end of an address, and closing brackets that have no
+	 * opening one in it: "(see https://x.com/a_(b))." keeps "https://x.com/a_(b)".
+	 */
+	function trimUrl( url ) {
+		for ( ;; ) {
+			const end = url.slice( -1 );
+			if ( /[.,;:!?'"]/.test( end ) ) {
+				url = url.slice( 0, -1 );
+				continue;
+			}
+			const pair = { ')': '(', ']': '[' }[ end ];
+			if ( pair && url.split( pair ).length - 1 < url.split( end ).length - 1 ) {
+				url = url.slice( 0, -1 );
+				continue;
+			}
+			return url;
+		}
+	}
 	function linkify( el, text ) {
 		const re = /https?:\/\/[^\s<>"']+/g;
 		let last = 0;
 		let m;
 		while ( ( m = re.exec( text ) ) ) {
-			let url = m[ 0 ].replace( /[.,;:!?)\]]+$/, '' );
+			let url = trimUrl( m[ 0 ] );
 			if ( url.length < 9 ) {
 				continue;
 			}

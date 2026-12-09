@@ -464,7 +464,8 @@ final class Conversations {
 			$text = (string) ( $this->options['sign_in'] ?? 'I need access to your account on this site to answer that. Please connect it, and I\'ll look it up.' );
 		}
 		if ( '' === $text ) {
-			$text = (string) ( $this->options['unavailable'] ?? 'Sorry, I can\'t answer right now. Please try again later.' );
+			$text = $this->options['unavailable'] ?? 'Sorry, I can\'t answer right now. Please try again later.';
+			$text = (string) ( ! is_string( $text ) && is_callable( $text ) ? $text() : $text );
 		}
 		// The conversation may have closed while the reply was being written (8.12).
 		$current = $this->load( $id );
