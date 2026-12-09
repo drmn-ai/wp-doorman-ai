@@ -292,7 +292,42 @@ final class Admin {
 		$used   = $p->limits()->used( 'replies_' . gmdate( 'Ymd' ) );
 		/* translators: 1: replies used, 2: daily limit */
 		$rows[] = array( true, __( 'Today', 'doorman-ai' ), sprintf( __( '%1$d of %2$d replies used.', 'doorman-ai' ), $used, (int) $p->setting( 'daily_replies' ) ) );
+		$rows[] = $this->usageRow();
 		return $rows;
+	}
+
+	/**
+	 * How many prompt tokens the AI provider read from its cache over the last 7 days. Cached tokens
+	 * are billed at a lower rate, so a higher share means cheaper replies.
+	 *
+	 * @return array{0:bool,1:string,2:string}
+	 */
+	private function usageRow(): array {
+		$label = __( 'Prompt cache', 'doorman-ai' );
+		$week  = Usage::total( 7 );
+		if ( ! $week['requests'] ) {
+			return array( true, $label, esc_html__( 'No AI requests counted in the last 7 days. Counting started with version 0.3.7.', 'doorman-ai' ) );
+		}
+		$share = $week['prompt'] > 0 ? (int) round( 100 * $week['cached'] / $week['prompt'] ) : 0;
+		$note  = sprintf(
+			/* translators: 1: requests, 2: prompt tokens, 3: cached tokens, 4: percent cached, 5: reply tokens */
+			_n(
+				'Last 7 days: %1$s request, %2$s prompt tokens, of which %3$s (%4$d%%) came from the provider\'s cache and are billed at its lower cached rate. %5$s reply tokens.',
+				'Last 7 days: %1$s requests, %2$s prompt tokens, of which %3$s (%4$d%%) came from the provider\'s cache and are billed at its lower cached rate. %5$s reply tokens.',
+				$week['requests'],
+				'doorman-ai'
+			),
+			number_format_i18n( $week['requests'] ),
+			number_format_i18n( $week['prompt'] ),
+			number_format_i18n( $week['cached'] ),
+			$share,
+			number_format_i18n( $week['reply'] )
+		);
+		if ( $week['reasoning'] ) {
+			/* translators: %s: reasoning tokens */
+			$note .= ' ' . sprintf( __( 'Reasoning tokens: %s.', 'doorman-ai' ), number_format_i18n( $week['reasoning'] ) );
+		}
+		return array( true, $label, esc_html( $note ) );
 	}
 
 	/** @return array{0:bool,1:string,2:string} */

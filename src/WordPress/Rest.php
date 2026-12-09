@@ -18,6 +18,10 @@ final class Rest {
 
 	private const ID = '(?P<id>[A-Za-z0-9_-]{1,256})';
 
+	/** The most website chat messages sent to the AI, and how many it drops at a time past that (see ChatBrain::window). */
+	public const CHAT_HISTORY = 16;
+	public const CHAT_STEP    = 6;
+
 	public function __construct( private Plugin $plugin ) {}
 
 	public function register(): void {
@@ -240,7 +244,7 @@ final class Rest {
 			return $this->fail( 429, __( 'You\'re sending messages quickly. Please wait a few minutes.', 'doorman-ai' ) );
 		}
 		$messages = array();
-		foreach ( array_slice( (array) $request->get_param( 'messages' ), -12 ) as $message ) {
+		foreach ( array_slice( (array) $request->get_param( 'messages' ), -40 ) as $message ) {
 			$role    = is_array( $message ) ? ( $message['role'] ?? '' ) : '';
 			$content = is_array( $message ) && is_string( $message['content'] ?? null ) ? trim( $message['content'] ) : '';
 			if ( in_array( $role, array( 'user', 'assistant' ), true ) && '' !== $content ) {
@@ -253,8 +257,15 @@ final class Rest {
 		if ( ! $messages || 'user' !== end( $messages )['role'] ) {
 			return $this->fail( 400, 'Send at least one message from the visitor.' );
 		}
+		$messages = \DoormanAi\Core\ChatBrain::window( $messages, self::CHAT_HISTORY, self::CHAT_STEP );
+		$context  = array( 'channel' => 'web' );
+		$chat_id  = $request->get_param( 'conversation' );
+		if ( is_string( $chat_id ) && 1 === preg_match( '/^[A-Za-z0-9-]{16,64}$/', $chat_id ) ) {
+			// The widget's random id for this chat, hashed so the provider never sees the visitor's own value.
+			$context['conversation'] = 'web-' . substr( hash_hmac( 'sha256', $chat_id, wp_salt( 'auth' ) ), 0, 32 );
+		}
 		try {
-			$reply = trim( $this->plugin->brain()->reply( $messages, array( 'channel' => 'web' ) ) );
+			$reply = trim( $this->plugin->brain()->reply( $messages, $context ) );
 		} catch ( \Throwable $e ) {
 			$reply = '';
 		}

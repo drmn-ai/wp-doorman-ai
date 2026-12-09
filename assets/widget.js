@@ -98,6 +98,7 @@ form svg { width: 18px; height: 18px; }
 			this.input = root.querySelector( 'textarea' );
 			this.talk = root.querySelector( '.talk' );
 			this.history = [];
+			this.chatId = chatId();
 			this.call = null;
 
 			const launch = root.querySelector( '.launch' );
@@ -221,7 +222,7 @@ form svg { width: 18px; height: 18px; }
 				const res = await fetch( cfg.rest + 'chat', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify( { messages: this.history.slice( -12 ) } ),
+					body: JSON.stringify( { messages: chatWindow( this.history ), conversation: this.chatId } ),
 				} );
 				const data = await res.json();
 				const reply = data.reply || data.message || t.error;
@@ -364,6 +365,28 @@ form svg { width: 18px; height: 18px; }
 			this.talk.querySelector( 'span' ).textContent = t.talk;
 			if ( ! quiet ) { this.add( 'note', t.ended ); }
 		}
+	}
+
+	// The chat sent to the AI: the most recent messages, cut from the start 6 at a time once there are more
+	// than 16, so the start of each request stays the same for a few turns and the provider reads it from its
+	// cache. Same numbers as Rest::CHAT_HISTORY and Rest::CHAT_STEP.
+	function chatWindow( history ) {
+		const max = 16;
+		const step = 6;
+		if ( history.length <= max ) {
+			return history.slice();
+		}
+		return history.slice( Math.ceil( ( history.length - max ) / step ) * step );
+	}
+
+	// A random id for this chat, so each request in it reaches the provider's cache for it.
+	function chatId() {
+		if ( crypto.randomUUID ) {
+			return crypto.randomUUID();
+		}
+		const bytes = new Uint8Array( 16 );
+		crypto.getRandomValues( bytes );
+		return Array.from( bytes, ( b ) => b.toString( 16 ).padStart( 2, '0' ) ).join( '' );
 	}
 
 	function esc( s ) {

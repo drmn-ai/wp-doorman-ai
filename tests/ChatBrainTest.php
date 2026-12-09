@@ -10,6 +10,8 @@ use DoormanAi\Core\Knowledge;
 final class FakeProvider implements Http {
 	/** @var array<int,array<string,mixed>> */
 	public array $sent = array();
+	/** @var array<int,array<string,string>> */
+	public array $headers = array();
 
 	/** @param array<int,array{status:int,body:string}> $answers */
 	public function __construct( public array $answers ) {}
@@ -19,7 +21,8 @@ final class FakeProvider implements Http {
 	}
 
 	public function postJson( string $url, array $headers, array $json, int $timeout = 40 ): ?array {
-		$this->sent[] = $json;
+		$this->sent[]    = $json;
+		$this->headers[] = $headers;
 		return array_shift( $this->answers );
 	}
 }
