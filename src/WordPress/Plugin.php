@@ -212,7 +212,8 @@ final class Plugin {
 				'max_reply_tokens' => (int) $this->setting( 'max_reply_tokens' ),
 				'requests'       => (bool) $this->setting( 'requests_enabled' ),
 				'requests_ask'   => (string) $this->setting( 'requests_ask' ),
-			)
+			),
+			array( Usage::class, 'record' )
 		);
 	}
 

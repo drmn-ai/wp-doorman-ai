@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.6
+Stable tag: 0.3.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,6 +59,12 @@ Doorman.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.7 =
+* Cheaper replies with the AI provider's prompt cache. The instructions and site information now come first and stay the same on every request, so xAI (and OpenAI) bill them at the lower cached rate after the first message. The pages found for each question go just before the latest message instead of inside the instructions.
+* On xAI, each chat and each personal agent conversation now sends its own conversation id (x-grok-conv-id), so all of its requests reach the same cache. Website chats use a random id from the widget, hashed before it leaves your site.
+* Long chats are cut from the start in steps of 6 messages (website, up to 16) or 10 (personal agents, up to 30) instead of one at a time, so the start of each request stays the same for several turns.
+* Settings: a new Prompt cache row in Status shows the last 7 days of requests, prompt tokens, how many came from the cache, and reply tokens.
 
 = 0.3.6 =
 * New: alerts when the AI provider stops answering. When chat, voice, or agent replies fail because the account is out of credit, the key is refused, or the model is unknown, the site's admins get an email right away. Rate limits, provider errors, and timeouts count after 3 failures in a row. At most one email per problem every 6 hours, and one more when the assistant answers again.

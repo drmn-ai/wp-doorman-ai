@@ -421,13 +421,16 @@ final class Conversations {
 			}
 			return;
 		}
-		$history = array_slice( $history, - (int) ( $this->options['history'] ?? 30 ) );
+		$max     = max( 2, (int) ( $this->options['history'] ?? 30 ) );
+		$history = ChatBrain::window( $history, $max, max( 1, intdiv( $max, 3 ) ) );
 		$account = $this->account( $conversation );
 		$context = array(
 			'channel' => 'agent',
 			'agent'   => (string) $conversation['client_name'],
 			'human'   => $human,
 			'direct'  => '' !== $conversation['parent_id'],
+			// A direct conversation repeats its parent's messages, so both share one cache name.
+			'conversation' => 'pap-' . substr( hash( 'sha256', $sources[0] ), 0, 32 ),
 			'context' => json_decode( (string) $conversation['context'], true ) ?: array(),
 		);
 		$offered = $this->accounts ? $this->accounts->scopes() : array();
