@@ -229,6 +229,28 @@ check( 3 === count( $sent ) && $health->broken(), 'a new credit outage after a r
 $health->failed( $credit(), 'web' );
 check( 3 === count( $sent ), 'and only once' );
 
+// A failure that read the outage before a success ended it, and loses its write to that success,
+// belongs to the old outage: it opens no new one and sends no second down email.
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_cache_flush();
+$sent = array();
+$health->failed( $credit(), 'web' );
+$ended = false;
+$heal  = function ( $sql ) use ( &$heal, &$ended, $health ) {
+	if ( ! $ended && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		$ended = true;
+		remove_filter( 'query', $heal );
+		$health->succeeded( 'web' ); // Someone gets an answer while this failure is writing.
+	}
+	return $sql;
+};
+add_filter( 'query', $heal );
+$health->failed( $credit(), 'web' );
+remove_filter( 'query', $heal );
+check( $ended && ! $health->broken() && 2 === count( $sent ) && str_contains( $sent[1], 'again' ), 'a failure that began before a recovery opens no new outage and sends no second down email' );
+$sent = array();
+
 // Two failures that open the outage at the same moment share it, and its one email.
 update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
 q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );

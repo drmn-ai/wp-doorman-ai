@@ -87,8 +87,17 @@ final class ProviderHealth {
 		$now    = time();
 		$kind   = $error->kind();
 		$opened = false;
+		$during = null; // The outage this failure first saw, if any.
 		$state  = $this->change(
-			function ( array $state ) use ( $error, $channel, $now, $kind, &$opened ): array {
+			function ( array $state ) use ( $error, $channel, $now, $kind, &$opened, &$during ): ?array {
+				$opened = false;
+				if ( null === $during ) {
+					$during = $state['broken'] ? $state['since'] : 0;
+				} elseif ( $during && ! $state['broken'] && $state['since'] === $during ) {
+					// It began during an outage that a success has ended since: it belongs to that
+					// outage, so it doesn't open a new one or send another email.
+					return null;
+				}
 				$state['streak'] = $state['streak'] + 1;
 				$state['last']   = $now;
 				// Keep what visitors ran into; a test question only fills in when it's a new kind of problem.
@@ -106,7 +115,6 @@ final class ProviderHealth {
 				$state['status'] = $error->httpStatus();
 				$state['detail'] = $error->detail();
 				$state['host']   = $error->host();
-				$opened          = false;
 				if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $state['streak'] >= self::STREAK ) ) {
 					$state['broken'] = true;
 					$state['since']  = max( $now, $state['since'] + 1 ); // Each outage its own, even one in the same second.
