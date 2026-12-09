@@ -27,8 +27,10 @@ final class Usage {
 			$row[ $field ] = (int) ( $row[ $field ] ?? 0 ) + max( 0, (int) ( $tokens[ $field ] ?? 0 ) );
 		}
 		$days[ $day ] = $row;
+		$from         = gmdate( 'Ymd', time() - ( self::DAYS - 1 ) * DAY_IN_SECONDS );
+		$days         = array_filter( $days, static fn( $key ): bool => (string) $key >= $from, ARRAY_FILTER_USE_KEY );
 		krsort( $days, SORT_STRING );
-		$days = array_slice( $days, 0, self::DAYS, true );
+		$days = array_slice( $days, 0, self::DAYS, true ); // A cap, in case the clock went backwards.
 		update_option( self::OPTION, $days, false );
 	}
 

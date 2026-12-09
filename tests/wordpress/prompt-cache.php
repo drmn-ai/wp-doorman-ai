@@ -105,6 +105,19 @@ check( $b[1] === $history[0] && $b[2] === $history[1], 'the earlier turn follows
 $week = Usage::total( 7 );
 check( 4 === $week['requests'] && 4500 === $week['prompt'] && 2880 === $week['cached'] && 80 === $week['reply'], 'tokens and cached tokens are counted per day' );
 
+// Days older than 30 calendar days are dropped, even when fewer than 30 days have data.
+$days                                                     = (array) get_option( Usage::OPTION );
+$days[ gmdate( 'Ymd', time() - 40 * DAY_IN_SECONDS ) ]    = array( 'requests' => 1, 'prompt' => 1, 'cached' => 0, 'reply' => 1, 'reasoning' => 0 );
+$days[ gmdate( 'Ymd', time() - 29 * DAY_IN_SECONDS ) ]    = array( 'requests' => 1, 'prompt' => 1, 'cached' => 0, 'reply' => 1, 'reasoning' => 0 );
+update_option( Usage::OPTION, $days, false );
+Usage::record( array( 'prompt' => 0, 'cached' => 0, 'reply' => 0, 'reasoning' => 0 ) );
+$kept = array_keys( (array) get_option( Usage::OPTION ) );
+check( ! in_array( gmdate( 'Ymd', time() - 40 * DAY_IN_SECONDS ), $kept, false ) && in_array( gmdate( 'Ymd', time() - 29 * DAY_IN_SECONDS ), $kept, false ), 'counts older than 30 days are dropped, the 30th day is kept' );
+$days = (array) get_option( Usage::OPTION );
+unset( $days[ gmdate( 'Ymd', time() - 29 * DAY_IN_SECONDS ) ] );
+$days[ gmdate( 'Ymd' ) ]['requests'] -= 1;
+update_option( Usage::OPTION, $days, false );
+
 // The settings page shows the counts.
 $admins = get_users( array( 'role' => 'administrator', 'number' => 1, 'fields' => 'ID' ) );
 wp_set_current_user( (int) ( $admins[0] ?? 1 ) );
