@@ -330,8 +330,9 @@ update_option( ProviderHealth::OPTION, array( 'since' => $health->state()['since
 wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
 $health->failed( $credit(), 'web' );
 $health->succeeded( 'web' );
+check( ! $health->broken() && 1 === probe_events(), 'a recovery leaves the hourly check scheduled, for an outage that may open meanwhile' );
 $health->failed( $credit(), 'web' );
-check( $health->broken() && 1 === probe_events(), 'an outage that opens just after a recovery keeps its hourly check' );
+check( $health->broken() && 1 === probe_events(), 'an outage that opens just after a recovery has one hourly check' );
 $health->succeeded( 'web' );
 wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
 
