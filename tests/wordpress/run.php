@@ -296,6 +296,29 @@ check( $health->broken(), 'chat answering again does not end the outage while vo
 $health->succeeded( 'voice' );
 check( ! $health->broken(), 'it ends once voice answers too' );
 
+// A failure whose outage a success ends while it is writing: dropped if that success covers it,
+// counted if it is another capability's problem.
+$ended = function ( string $channel ) use ( $health, $model ): bool {
+	update_option( ProviderHealth::OPTION, array( 'since' => $health->state()['since'] ), true );
+	$health->failed( $model(), 'web' );                // Chat's model is missing: an outage for chat.
+	$fired = false;
+	$heal  = function ( $sql ) use ( &$heal, &$fired, $health ) {
+		if ( ! $fired && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+			$fired = true;
+			remove_filter( 'query', $heal );
+			$health->succeeded( 'web' );               // Chat answers while this failure writes.
+		}
+		return $sql;
+	};
+	add_filter( 'query', $heal );
+	$health->failed( $model(), $channel );
+	remove_filter( 'query', $heal );
+	return $fired;
+};
+check( $ended( 'web' ) && ! $health->broken(), 'a chat failure from before chat answered again opens no new outage' );
+check( $ended( 'voice' ) && $health->broken() && array( 'voice' ) === $health->state()['caps'], 'a voice failure while chat recovers still opens an outage for voice' );
+$health->succeeded( 'voice' );
+
 // Ten writes in a row lost to other requests: the change is read and tried again, never forced
 // over what they wrote. The last of them opens voice; it must still be open afterwards.
 update_option( ProviderHealth::OPTION, array( 'broken' => true, 'kind' => 'model', 'channel' => 'web', 'since' => time(), 'last' => time(), 'streak' => 1, 'caps' => array() ), true );
@@ -410,6 +433,37 @@ check( '' !== $no_key && str_contains( $page, 'notice-warning' ) && str_contains
 $page = $shown( $works );
 check( '' !== $works && str_contains( $page, 'notice-success' ) && ! str_contains( $page, 'Something else' ), 'Check again that answered says so, though a later check failed' );
 check( '' === $shown( '0' ) && '' === $shown( '1' ), 'a link without a check of its own shows nothing' );
+
+// Dismissing hides the outage the notice showed, never a newer one.
+$dismiss = function ( int $since ) use ( $health ): void {
+	$_REQUEST['_ajax_nonce'] = wp_create_nonce( 'doorman_ai_dismiss_alert' );
+	$_POST['since']          = (string) $since;
+	$out                     = fn() => function () {
+		throw new RuntimeException( 'done' );
+	};
+	add_filter( 'wp_die_handler', $out );
+	add_filter( 'wp_die_ajax_handler', $out );
+	try {
+		$health->dismiss();
+	} catch ( RuntimeException $e ) {
+		unset( $e );
+	} finally {
+		remove_filter( 'wp_die_handler', $out );
+		remove_filter( 'wp_die_ajax_handler', $out );
+		unset( $_REQUEST['_ajax_nonce'], $_POST['since'] );
+	}
+};
+delete_user_meta( get_current_user_id(), ProviderHealth::DISMISSED );
+$health->failed( $credit(), 'web' );
+$old = $health->state()['since'];
+$health->succeeded( 'web' );
+$health->failed( $credit(), 'web' );
+$dismiss( $old );
+check( '' === get_user_meta( get_current_user_id(), ProviderHealth::DISMISSED, true ), 'dismissing an older outage\'s notice leaves the newer one showing' );
+$dismiss( $health->state()['since'] );
+check( (int) get_user_meta( get_current_user_id(), ProviderHealth::DISMISSED, true ) === $health->state()['since'], 'dismissing the current notice hides it' );
+$health->succeeded( 'web' );
+delete_user_meta( get_current_user_id(), ProviderHealth::DISMISSED );
 wp_set_current_user( 0 );
 update_option( Plugin::OPTION, $saved_key );
 

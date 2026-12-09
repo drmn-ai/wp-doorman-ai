@@ -99,16 +99,23 @@ final class ProviderHealth {
 		$now    = time();
 		$kind   = $error->kind();
 		$opened   = false;
-		$during   = null; // The outage this failure first saw, if any.
-		$previous = 0;    // The outage before the one this failure opens.
-		$state  = $this->change(
-			function ( array $state ) use ( $error, $channel, $now, $kind, &$opened, &$during, &$previous ): ?array {
+		$during   = null;    // The outage this failure first saw, if any.
+		$scope    = array(); // The capabilities that outage was confined to (none: the whole provider).
+		$previous = 0;       // The outage before the one this failure opens.
+		$cap      = self::capability( $channel );
+		$scoped   = in_array( $kind, self::SCOPED, true );
+		$state    = $this->change(
+			function ( array $state ) use ( $error, $channel, $now, $kind, $cap, $scoped, &$opened, &$during, &$scope, &$previous ): ?array {
 				$opened = false;
 				if ( null === $during ) {
 					$during = $state['broken'] ? $state['since'] : 0;
-				} elseif ( $during && ! $state['broken'] && $state['since'] === $during ) {
-					// It began during an outage that a success has ended since: it belongs to that
-					// outage, so it doesn't open a new one or send another email.
+					$scope  = $state['broken'] ? self::caps( $state ) : array();
+				} elseif ( $during && ! $state['broken'] && $state['since'] === $during
+					&& ( ! $scoped || ! $scope || in_array( $cap, $scope, true ) ) ) {
+					// It began during an outage that a success has ended since, and that success
+					// covers it: it belongs to that outage, so it doesn't open a new one or send
+					// another email. A capability that outage didn't include (voice failing while
+					// only chat was down) still counts on its own.
 					return null;
 				}
 				$state['streak'] = $state['streak'] + 1;
@@ -121,8 +128,6 @@ final class ProviderHealth {
 				// every capability that has one open, so one working again doesn't hide the other.
 				// Other kinds of problem come and go on top of these without clearing them.
 				$state['caps'] = $state['broken'] || $state['streak'] > 1 ? $state['caps'] : array();
-				$scoped = in_array( $kind, self::SCOPED, true );
-				$cap    = self::capability( $channel );
 				if ( $scoped ) {
 					$state['caps']           = array_values( array_unique( array_merge( $state['caps'], array( $cap ) ) ) );
 					$state['scoped'][ $cap ] = ( $state['scoped'][ $cap ] ?? 0 ) + 1;
@@ -780,7 +785,7 @@ final class ProviderHealth {
 		$checked = $this->checked();
 		$still   = null !== $checked && ! $checked[0];
 		printf(
-			'<div class="notice notice-error%1$s" id="doorman-ai-alert" data-nonce="%2$s"><p><strong>%3$s</strong> %4$s</p><p>%5$s</p><p>%6$s</p><p><a class="button button-primary" href="%7$s">%8$s</a> <a class="button" href="%9$s">%10$s</a></p></div>',
+			'<div class="notice notice-error%1$s" id="doorman-ai-alert" data-nonce="%2$s" data-since="%11$s"><p><strong>%3$s</strong> %4$s</p><p>%5$s</p><p>%6$s</p><p><a class="button button-primary" href="%7$s">%8$s</a> <a class="button" href="%9$s">%10$s</a></p></div>',
 			$settings ? '' : ' is-dismissible',
 			esc_attr( wp_create_nonce( 'doorman_ai_dismiss_alert' ) ),
 			esc_html__( 'Doorman.ai: your website assistant isn\'t answering visitors.', 'doorman-ai' ),
@@ -791,7 +796,8 @@ final class ProviderHealth {
 			esc_url( $recheck ),
 			esc_html__( 'Check again', 'doorman-ai' ),
 			esc_url( admin_url( 'options-general.php?page=doorman-ai' ) ),
-			esc_html__( 'Open Doorman.ai settings', 'doorman-ai' )
+			esc_html__( 'Open Doorman.ai settings', 'doorman-ai' ),
+			esc_attr( (string) $state['since'] )
 		);
 		if ( ! $settings ) {
 			?>
@@ -800,7 +806,7 @@ final class ProviderHealth {
 				var box = document.getElementById( 'doorman-ai-alert' );
 				box && box.addEventListener( 'click', function ( e ) {
 					if ( e.target.classList.contains( 'notice-dismiss' ) ) {
-						var body = new URLSearchParams( { action: 'doorman_ai_dismiss_alert', _ajax_nonce: box.dataset.nonce } );
+						var body = new URLSearchParams( { action: 'doorman_ai_dismiss_alert', _ajax_nonce: box.dataset.nonce, since: box.dataset.since } );
 						fetch( <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>, { method: 'POST', credentials: 'same-origin', body: body } );
 					}
 				} );
@@ -813,8 +819,11 @@ final class ProviderHealth {
 	/** Hides the notice for this person until the next time it breaks. */
 	public function dismiss(): void {
 		check_ajax_referer( 'doorman_ai_dismiss_alert' );
-		if ( current_user_can( 'manage_options' ) ) {
-			update_user_meta( get_current_user_id(), self::DISMISSED, $this->state()['since'] );
+		// Only the outage the notice showed: a click in an old tab doesn't hide a newer one.
+		$since = isset( $_POST['since'] ) ? absint( wp_unslash( $_POST['since'] ) ) : 0;
+		$state = $this->state();
+		if ( current_user_can( 'manage_options' ) && $state['broken'] && $since === $state['since'] ) {
+			update_user_meta( get_current_user_id(), self::DISMISSED, $since );
 		}
 		wp_die( '', '', array( 'response' => 204 ) );
 	}
