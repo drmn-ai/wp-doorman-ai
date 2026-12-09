@@ -37,8 +37,12 @@ final class ProviderHealth {
 	/** While broken, ask the provider again this often, so a fix is noticed without visitors. */
 	public const PROBE_EVERY = HOUR_IN_SECONDS;
 	private const KEEP = 30;
-	/** How many times a state change is read and tried again before it is dropped. */
-	private const TRIES = 50;
+	/**
+	 * How long, in seconds, a change keeps being read and tried again when other requests keep
+	 * writing first. Every request that writes takes the same named lock, so in practice the first
+	 * try wins; this only bounds a database whose locks don't work.
+	 */
+	private const PATIENCE = 10;
 	/** Problems that belong to chat or to voice alone. */
 	private const SCOPED = array( 'model', 'request' );
 
@@ -89,10 +93,11 @@ final class ProviderHealth {
 	public function failed( ProviderError $error, string $channel ): void {
 		$now    = time();
 		$kind   = $error->kind();
-		$opened = false;
-		$during = null; // The outage this failure first saw, if any.
+		$opened   = false;
+		$during   = null; // The outage this failure first saw, if any.
+		$previous = 0;    // The outage before the one this failure opens.
 		$state  = $this->change(
-			function ( array $state ) use ( $error, $channel, $now, $kind, &$opened, &$during ): ?array {
+			function ( array $state ) use ( $error, $channel, $now, $kind, &$opened, &$during, &$previous ): ?array {
 				$opened = false;
 				if ( null === $during ) {
 					$during = $state['broken'] ? $state['since'] : 0;
@@ -123,6 +128,7 @@ final class ProviderHealth {
 				$state['host']   = $error->host();
 				$repeated = $state['streak'] >= self::STREAK || ( $scoped && $state['scoped'][ $cap ] >= self::STREAK );
 				if ( ! $state['broken'] && ( in_array( $kind, ProviderError::LASTING, true ) || $repeated ) ) {
+					$previous        = $state['since'];
 					$state['broken'] = true;
 					$state['since']  = max( $now, $state['since'] + 1 ); // Each outage its own, even one in the same second.
 					$opened          = true;
@@ -133,7 +139,8 @@ final class ProviderHealth {
 		);
 		$opened = $opened && $written;
 		if ( $opened ) {
-			$this->forgetOutages( $state['since'] );
+			// Keep the outage just before this one too: its recovery may still be reading its notes.
+			$this->forgetOutages( (int) $previous );
 		}
 		$send = $state['broken'] && $this->plugin->setting( 'alerts_enabled' ) && $this->claimMail( $kind, $now, (int) $state['since'] );
 
@@ -371,6 +378,7 @@ final class ProviderHealth {
 		$quiet   = $wpdb->suppress_errors(); // Not every database has named locks; the compare-and-swap still holds.
 		$lock    = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $wpdb->prefix . $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->suppress_errors( $quiet );
+		$until = microtime( true ) + self::PATIENCE;
 		try {
 			for ( $try = 1; ; ++$try ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -398,12 +406,12 @@ final class ProviderHealth {
 					$written = true;
 					return $next;
 				}
-				if ( $try >= self::TRIES ) {
+				if ( microtime( true ) >= $until ) {
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 					$raw = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
 					return is_string( $raw ) ? maybe_unserialize( $raw ) : null;
 				}
-				usleep( 2000 * $try );
+				usleep( min( 50000, 2000 * $try ) );
 			}
 		} finally {
 			if ( '1' === (string) $lock ) {

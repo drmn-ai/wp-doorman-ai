@@ -297,19 +297,19 @@ $health->succeeded( 'voice' );
 check( ! $health->broken(), 'it ends once voice answers too' );
 
 // Ten writes in a row lost to other requests: the change is read and tried again, never forced
-// over what they wrote. The tenth of them opens voice; it must still be open afterwards.
+// over what they wrote. The last of them opens voice; it must still be open afterwards.
 update_option( ProviderHealth::OPTION, array( 'broken' => true, 'kind' => 'model', 'channel' => 'web', 'since' => time(), 'last' => time(), 'streak' => 1, 'caps' => array() ), true );
 $writes = 0;
 $busy   = false;
 $race   = function ( $sql ) use ( &$writes, &$busy, $wpdb ) {
-	if ( $busy || $writes >= 10 || ! str_starts_with( ltrim( $sql ), 'UPDATE' ) || ! str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+	if ( $busy || $writes >= 60 || ! str_starts_with( ltrim( $sql ), 'UPDATE' ) || ! str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
 		return $sql;
 	}
 	++$writes;
 	$busy  = true;
 	$other = maybe_unserialize( (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", ProviderHealth::OPTION ) ) );
 	$other['last'] = (int) $other['last'] + 1;
-	if ( 10 === $writes ) {
+	if ( 60 === $writes ) {
 		$other['caps'] = array_values( array_unique( array_merge( (array) $other['caps'], array( 'voice' ) ) ) );
 	}
 	$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", maybe_serialize( $other ), ProviderHealth::OPTION ) );
@@ -322,7 +322,7 @@ remove_filter( 'query', $race );
 wp_cache_flush();
 $caps = $health->state()['caps'];
 sort( $caps );
-check( 10 === $writes && array( 'text', 'voice' ) === $caps, 'a change that loses ten writes in a row keeps what the other requests wrote' );
+check( 60 === $writes && array( 'text', 'voice' ) === $caps, 'a change that loses sixty writes in a row still lands, and keeps what the other requests wrote' );
 $health->succeeded( 'web' );
 check( $health->broken(), 'so chat answering again still leaves voice open' );
 // A refused voice request keeps counting while chat answers, and the other way round.
@@ -359,13 +359,19 @@ check( 1 === count( $ups ) && '1' === $ups[0]['mailed'], 'its recovery is logged
 remove_filter( 'pre_http_request', $answer, 10 );
 update_option( Plugin::OPTION, $saved_key );
 
-// Opening an outage keeps the email notes of a newer outage that a slower request already sees.
+// Opening an outage keeps the email notes of a newer outage that a slower request already sees,
+// and of the outage just before it, whose recovery may still be reading them; older ones go.
 $since = (int) $since;
 $newer = ProviderHealth::NOTED . ( $since + 100 );
-q( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $newer ) );
+$older = ProviderHealth::NOTED . ( $since - 100 );
+foreach ( array( $newer, $older ) as $name ) {
+	q( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $name ) );
+}
+check( null !== option( ProviderHealth::NOTED . $since ), 'the voice outage that just ended has its email note' );
 $health->failed( $credit(), 'web' );
 check( null !== option( $newer ), 'opening an outage keeps the notes of a newer one' );
-check( null === option( ProviderHealth::NOTED . $since ), 'and drops those of older ones' );
+check( null !== option( ProviderHealth::NOTED . $since ), 'and of the outage just before it' );
+check( null === option( $older ), 'and drops older ones' );
 delete_option( $newer );
 $health->succeeded( 'web' );
 
