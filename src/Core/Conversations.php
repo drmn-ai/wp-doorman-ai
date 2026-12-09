@@ -421,13 +421,16 @@ final class Conversations {
 			}
 			return;
 		}
-		$history = array_slice( $history, - (int) ( $this->options['history'] ?? 30 ) );
+		$max     = max( 2, (int) ( $this->options['history'] ?? 30 ) );
+		$history = ChatBrain::window( $history, $max, max( 1, intdiv( $max, 3 ) ) );
 		$account = $this->account( $conversation );
 		$context = array(
 			'channel' => 'agent',
 			'agent'   => (string) $conversation['client_name'],
 			'human'   => $human,
 			'direct'  => '' !== $conversation['parent_id'],
+			// A direct conversation repeats its parent's messages, so both share one cache name.
+			'conversation' => 'pap-' . substr( hash( 'sha256', $sources[0] ), 0, 32 ),
 			'context' => json_decode( (string) $conversation['context'], true ) ?: array(),
 		);
 		$offered = $this->accounts ? $this->accounts->scopes() : array();
@@ -464,7 +467,8 @@ final class Conversations {
 			$text = (string) ( $this->options['sign_in'] ?? 'I need access to your account on this site to answer that. Please connect it, and I\'ll look it up.' );
 		}
 		if ( '' === $text ) {
-			$text = (string) ( $this->options['unavailable'] ?? 'Sorry, I can\'t answer right now. Please try again later.' );
+			$text = $this->options['unavailable'] ?? 'Sorry, I can\'t answer right now. Please try again later.';
+			$text = (string) ( ! is_string( $text ) && is_callable( $text ) ? $text() : $text );
 		}
 		// The conversation may have closed while the reply was being written (8.12).
 		$current = $this->load( $id );

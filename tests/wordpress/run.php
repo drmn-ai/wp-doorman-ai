@@ -1,6 +1,6 @@
 <?php
 /**
- * Integration tests for the move from Open Concierge and the table repair, against a real
+ * Integration tests for the move from Open Concierge, the table repair, the provider check on activation and the alert emails, against a real
  * WordPress and MySQL or MariaDB: php tests/wordpress/run.php /path/to/wordpress
  *
  * Use a throwaway WordPress with Doorman.ai active and Open Concierge inactive. The tests drop and
@@ -9,7 +9,10 @@
 
 declare(strict_types=1);
 
+use DoormanAi\Core\ProviderError;
 use DoormanAi\Core\Schema;
+use DoormanAi\WordPress\Plugin;
+use DoormanAi\WordPress\ProviderHealth;
 use DoormanAi\WordPress\Tables;
 
 $wp_dir = $argv[1] ?? '';
@@ -196,6 +199,355 @@ page_loads( 1 );
 check( healthy() && '4' === option( 'doorman_ai_db_version' ), 'a 0.2.2 site gets the sign-in tables on the next page load' );
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ) && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}events`" ), 'its conversations are kept' );
 check( array() === (array) $wpdb->get_col( "SHOW TABLES LIKE '{$new}%\\_old\\_%'" ), 'no table is set aside' );
+
+// One outage sends one down email, even when a recovery came between its failures; a new outage
+// of a lasting kind after a real recovery is emailed at once.
+$saved_health = get_option( ProviderHealth::OPTION, null );
+$saved_log    = get_option( ProviderHealth::LOG_OPTION, null );
+$saved_set    = get_option( Plugin::OPTION, array() );
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_cache_flush();
+delete_option( ProviderHealth::OPTION );
+update_option( Plugin::OPTION, array_merge( (array) $saved_set, array( 'alerts_enabled' => 1, 'alerts_email' => 'alerts@example.test', 'alerts_all_admins' => 0 ) ) );
+$sent  = array();
+$catch = function ( $null, $atts ) use ( &$sent ) {
+	$sent[] = (string) $atts['subject'];
+	return true;
+};
+add_filter( 'pre_wp_mail', $catch, 10, 2 );
+$health = Plugin::instance()->health();
+$credit = fn() => new ProviderError( 402, 'Your team has run out of credits', 'api.x.ai' );
+$health->failed( $credit(), 'web' );                // Visitor A: the outage opens and its email goes out.
+$in_flight = get_option( ProviderHealth::OPTION );  // Visitor B's request read the state here...
+$health->succeeded( 'web' );                        // ...then someone else got an answer...
+update_option( ProviderHealth::OPTION, $in_flight ); // ...and B's failure is recorded on what it read.
+$health->failed( $credit(), 'web' );
+check( 2 === count( $sent ), 'a failure recorded on an outage that already emailed sends no second down email, even after a recovery came between' );
+$health->succeeded( 'web' );
+$health->failed( $credit(), 'web' );
+check( 3 === count( $sent ) && $health->broken(), 'a new credit outage after a recovery is emailed at once' );
+$health->failed( $credit(), 'web' );
+check( 3 === count( $sent ), 'and only once' );
+
+// A failure that read the outage before a success ended it, and loses its write to that success,
+// belongs to the old outage: it opens no new one and sends no second down email.
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_cache_flush();
+$sent = array();
+$health->failed( $credit(), 'web' );
+$ended = false;
+$heal  = function ( $sql ) use ( &$heal, &$ended, $health ) {
+	if ( ! $ended && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		$ended = true;
+		remove_filter( 'query', $heal );
+		$health->succeeded( 'web' ); // Someone gets an answer while this failure is writing.
+	}
+	return $sql;
+};
+add_filter( 'query', $heal );
+$health->failed( $credit(), 'web' );
+remove_filter( 'query', $heal );
+check( $ended && ! $health->broken() && 2 === count( $sent ) && str_contains( $sent[1], 'again' ), 'a failure that began before a recovery opens no new outage and sends no second down email' );
+$sent = array();
+
+// Two failures that open the outage at the same moment share it, and its one email.
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_cache_flush();
+$sent   = array();
+$opened = false;
+$twin   = function ( $sql ) use ( &$twin, &$opened, $health, $credit ) {
+	if ( ! $opened && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		$opened = true;
+		remove_filter( 'query', $twin );
+		$health->failed( $credit(), 'web' ); // Opens the outage while the other failure is writing.
+	}
+	return $sql;
+};
+add_filter( 'query', $twin );
+$health->failed( $credit(), 'web' );
+remove_filter( 'query', $twin );
+check( $opened && 1 === count( $sent ) && $health->broken(), 'two failures opening the outage at the same moment send one down email' );
+$health->succeeded( 'web' );
+$sent = array();
+
+// A chat failure and a voice failure at the same moment both count: the chat one is recorded
+// while the voice one is writing, and the voice one then writes on top of it, not over it.
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+$model = fn() => new ProviderError( 404, 'The model does not exist', 'api.x.ai' );
+$fired = false;
+$cut   = function ( $sql ) use ( &$cut, &$fired, $health, $model ) {
+	if ( ! $fired && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		$fired = true;
+		remove_filter( 'query', $cut );
+		$health->failed( $model(), 'web' );
+	}
+	return $sql;
+};
+add_filter( 'query', $cut );
+$health->failed( $model(), 'voice' );
+remove_filter( 'query', $cut );
+$caps = $health->state()['caps'];
+sort( $caps );
+check( $fired && array( 'text', 'voice' ) === $caps, 'chat and voice failing at the same moment both stay open' );
+$health->succeeded( 'web' );
+check( $health->broken(), 'chat answering again does not end the outage while voice still fails' );
+$health->succeeded( 'voice' );
+check( ! $health->broken(), 'it ends once voice answers too' );
+
+// A failure whose outage a success ends while it is writing: dropped if that success covers it,
+// counted if it is another capability's problem.
+$ended = function ( string $channel ) use ( $health, $model ): bool {
+	update_option( ProviderHealth::OPTION, array( 'since' => $health->state()['since'] ), true );
+	$health->failed( $model(), 'web' );                // Chat's model is missing: an outage for chat.
+	$fired = false;
+	$heal  = function ( $sql ) use ( &$heal, &$fired, $health ) {
+		if ( ! $fired && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+			$fired = true;
+			remove_filter( 'query', $heal );
+			$health->succeeded( 'web' );               // Chat answers while this failure writes.
+		}
+		return $sql;
+	};
+	add_filter( 'query', $heal );
+	$health->failed( $model(), $channel );
+	remove_filter( 'query', $heal );
+	return $fired;
+};
+check( $ended( 'web' ) && ! $health->broken(), 'a chat failure from before chat answered again opens no new outage' );
+check( $ended( 'voice' ) && $health->broken() && array( 'voice' ) === $health->state()['caps'], 'a voice failure while chat recovers still opens an outage for voice' );
+$health->succeeded( 'voice' );
+
+// Ten writes in a row lost to other requests: the change is read and tried again, never forced
+// over what they wrote. The last of them opens voice; it must still be open afterwards.
+update_option( ProviderHealth::OPTION, array( 'broken' => true, 'kind' => 'model', 'channel' => 'web', 'since' => time(), 'last' => time(), 'streak' => 1, 'caps' => array() ), true );
+$writes = 0;
+$busy   = false;
+$race   = function ( $sql ) use ( &$writes, &$busy, $wpdb ) {
+	if ( $busy || $writes >= 60 || ! str_starts_with( ltrim( $sql ), 'UPDATE' ) || ! str_contains( $sql, "'" . ProviderHealth::OPTION . "'" ) ) {
+		return $sql;
+	}
+	++$writes;
+	$busy  = true;
+	$other = maybe_unserialize( (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", ProviderHealth::OPTION ) ) );
+	$other['last'] = (int) $other['last'] + 1;
+	if ( 60 === $writes ) {
+		$other['caps'] = array_values( array_unique( array_merge( (array) $other['caps'], array( 'voice' ) ) ) );
+	}
+	$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", maybe_serialize( $other ), ProviderHealth::OPTION ) );
+	$busy = false;
+	return $sql;
+};
+add_filter( 'query', $race );
+$health->failed( $model(), 'web' );
+remove_filter( 'query', $race );
+wp_cache_flush();
+$caps = $health->state()['caps'];
+sort( $caps );
+check( 60 === $writes && array( 'text', 'voice' ) === $caps, 'a change that loses sixty writes in a row still lands, and keeps what the other requests wrote' );
+$health->succeeded( 'web' );
+check( $health->broken(), 'so chat answering again still leaves voice open' );
+// A recovery leaves the hourly check in place, so an outage that opens right after still has it.
+update_option( ProviderHealth::OPTION, array( 'since' => $health->state()['since'] ) ); // Healthy, and the next outage still gets its own id.
+wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
+$health->failed( $credit(), 'web' );
+$health->succeeded( 'web' );
+check( ! $health->broken() && 1 === probe_events(), 'a recovery leaves the hourly check scheduled, for an outage that may open meanwhile' );
+$health->failed( $credit(), 'web' );
+check( $health->broken() && 1 === probe_events(), 'an outage that opens just after a recovery has one hourly check' );
+$health->succeeded( 'web' );
+wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
+
+// A refused voice request keeps counting while chat answers, and the other way round.
+update_option( ProviderHealth::OPTION, array( 'since' => $health->state()['since'] ) );
+$refused = fn() => new ProviderError( 400, 'Invalid voice parameter', 'api.x.ai' );
+for ( $i = 1; $i < ProviderHealth::STREAK; $i++ ) {
+	$health->failed( $refused(), 'voice' );
+	$health->succeeded( 'web' );
+}
+check( ! $health->broken(), 'voice refused twice, with chat answering between, is not yet an outage' );
+$health->failed( $refused(), 'voice' );
+check( $health->broken() && array( 'voice' ) === $health->state()['caps'], 'the third voice refusal opens an outage for voice, though chat answered in between' );
+$health->succeeded( 'voice' );
+check( ! $health->broken(), 'voice answering again ends it' );
+
+// Once voice is switched off, voice's own outage no longer keeps the assistant down.
+$saved_key = (array) get_option( Plugin::OPTION, array() );
+update_option( Plugin::OPTION, array_merge( $saved_key, array( 'api_key' => 'test-key', 'voice_enabled' => 0 ) ) );
+$answer = function ( $pre, $args, $url ) {
+	return str_contains( (string) $url, 'chat/completions' )
+		? array( 'response' => array( 'code' => 200, 'message' => 'OK' ), 'headers' => array(), 'body' => wp_json_encode( array( 'choices' => array( array( 'message' => array( 'role' => 'assistant', 'content' => 'ready' ), 'finish_reason' => 'stop' ) ) ) ), 'cookies' => array() )
+		: new WP_Error( 'blocked', 'No other request expected in the test' );
+};
+add_filter( 'pre_http_request', $answer, 10, 3 );
+$before = count( $sent );
+$health->failed( new ProviderError( 404, 'model grok-voice-x not found', 'api.x.ai' ), 'voice' );
+check( $health->broken() && array( 'voice' ) === $health->state()['caps'], 'a missing voice model opens an outage for voice alone' );
+$since  = (string) $health->state()['since'];
+$result = $health->check( 'test' );
+check( $result[0] && ! $health->broken(), 'Check again ends that outage once voice is switched off and chat answers' );
+check( count( $sent ) === $before + 2 && str_contains( end( $sent ), 'again' ), 'and says so by email' );
+$ups = array_values( array_filter( (array) get_option( ProviderHealth::LOG_OPTION, array() ), fn( $e ) => 'up' === ( $e['type'] ?? '' ) && $since === (string) ( $e['since'] ?? '' ) ) );
+check( 1 === count( $ups ) && '1' === $ups[0]['mailed'], 'its recovery is logged once, with its email marked sent' );
+remove_filter( 'pre_http_request', $answer, 10 );
+update_option( Plugin::OPTION, $saved_key );
+
+// "Check again" shows what that check found, even when another check ran in between.
+$admins = get_users( array( 'role' => 'administrator', 'number' => 1, 'fields' => 'ID' ) );
+wp_set_current_user( (int) ( $admins[0] ?? 1 ) );
+$press = function () use ( $health ): string {
+	$_REQUEST['_wpnonce'] = wp_create_nonce( 'doorman_ai_recheck' );
+	$stop                 = function ( $location ) {
+		throw new RuntimeException( (string) $location );
+	};
+	add_filter( 'wp_redirect', $stop );
+	try {
+		$health->recheck();
+	} catch ( RuntimeException $e ) {
+		parse_str( (string) wp_parse_url( $e->getMessage(), PHP_URL_QUERY ), $query );
+		return (string) ( $query['doorman_ai_checked'] ?? '' );
+	} finally {
+		remove_filter( 'wp_redirect', $stop );
+		unset( $_REQUEST['_wpnonce'] );
+	}
+	return '';
+};
+$shown = function ( string $token ) use ( $health ): string {
+	$_GET['doorman_ai_checked'] = $token;
+	ob_start();
+	$health->notice();
+	unset( $_GET['doorman_ai_checked'] );
+	return (string) ob_get_clean();
+};
+update_option( Plugin::OPTION, array_merge( $saved_key, array( 'api_key' => '' ) ) );
+$no_key = $press();
+update_option( Plugin::OPTION, array_merge( $saved_key, array( 'api_key' => 'test-key', 'voice_enabled' => 0 ) ) );
+add_filter( 'pre_http_request', $answer, 10, 3 );
+$health->check( 'probe' );                          // Another check answers before the page loads.
+$works = $press();
+remove_filter( 'pre_http_request', $answer, 10 );
+set_transient( 'doorman_ai_provider_check', array( false, 'Something else failed.' ), 10 * MINUTE_IN_SECONDS );
+$page = $shown( $no_key );
+check( '' !== $no_key && str_contains( $page, 'notice-warning' ) && str_contains( $page, 'No API key' ) && ! str_contains( $page, 'notice-success' ), 'Check again with no API key says so, though a later check answered' );
+$page = $shown( $works );
+check( '' !== $works && str_contains( $page, 'notice-success' ) && ! str_contains( $page, 'Something else' ), 'Check again that answered says so, though a later check failed' );
+check( '' === $shown( '0' ) && '' === $shown( '1' ), 'a link without a check of its own shows nothing' );
+
+// Dismissing hides the outage the notice showed, never a newer one.
+$dismiss = function ( int $since ) use ( $health ): void {
+	$_REQUEST['_ajax_nonce'] = wp_create_nonce( 'doorman_ai_dismiss_alert' );
+	$_POST['since']          = (string) $since;
+	$out                     = fn() => function () {
+		throw new RuntimeException( 'done' );
+	};
+	add_filter( 'wp_die_handler', $out );
+	add_filter( 'wp_die_ajax_handler', $out );
+	try {
+		$health->dismiss();
+	} catch ( RuntimeException $e ) {
+		unset( $e );
+	} finally {
+		remove_filter( 'wp_die_handler', $out );
+		remove_filter( 'wp_die_ajax_handler', $out );
+		unset( $_REQUEST['_ajax_nonce'], $_POST['since'] );
+	}
+};
+delete_user_meta( get_current_user_id(), ProviderHealth::DISMISSED );
+$health->failed( $credit(), 'web' );
+$old = $health->state()['since'];
+$health->succeeded( 'web' );
+$health->failed( $credit(), 'web' );
+$dismiss( $old );
+check( '' === get_user_meta( get_current_user_id(), ProviderHealth::DISMISSED, true ), 'dismissing an older outage\'s notice leaves the newer one showing' );
+$dismiss( $health->state()['since'] );
+check( (int) get_user_meta( get_current_user_id(), ProviderHealth::DISMISSED, true ) === $health->state()['since'], 'dismissing the current notice hides it' );
+$health->succeeded( 'web' );
+delete_user_meta( get_current_user_id(), ProviderHealth::DISMISSED );
+wp_set_current_user( 0 );
+update_option( Plugin::OPTION, $saved_key );
+
+// Opening an outage keeps the email notes of every outage a request may still be finishing: one
+// whose next outage began less than an hour ago, however many outages came since. Older ones go.
+$since   = (int) $since;
+$notes   = fn( int $at ) => ProviderHealth::NOTED . $at;
+$seed    = function ( int $at ) use ( $wpdb, $notes ) {
+	q( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $notes( $at ) ) );
+};
+$ancient = $since - 3 * HOUR_IN_SECONDS;
+$settled = $since - 2 * HOUR_IN_SECONDS;
+$seed( $ancient );
+$seed( $settled );
+$seed( $since + 100 );
+check( null !== option( $notes( $since ) ), 'the voice outage that just ended has its email note' );
+$health->failed( $credit(), 'web' );                 // Outage B opens just after A (the voice outage)...
+$health->succeeded( 'web' );                         // ...and ends...
+$health->failed( $credit(), 'web' );                 // ...and C opens, while A's recovery may still be running.
+check( null !== option( $notes( $since ) ), 'an outage two outages back keeps its note while its recovery may still be running' );
+check( null !== option( $notes( $since + 100 ) ), 'a newer outage keeps its notes' );
+check( null !== option( $notes( $settled ) ), 'the last outage before one that began over an hour ago keeps its note' );
+check( null === option( $notes( $ancient ) ), 'older outages lose theirs' );
+foreach ( array( $settled, $since + 100 ) as $at ) {
+	delete_option( $notes( $at ) );
+}
+$health->succeeded( 'web' );
+
+// Two requests adding to the alert list at the same moment both keep their entry.
+$log    = new ReflectionMethod( ProviderHealth::class, 'log' );
+$busy   = false;
+$nested = function ( $sql ) use ( &$busy ) {
+	global $wpdb;
+	if ( ! $busy && str_starts_with( ltrim( $sql ), 'UPDATE' ) && str_contains( $sql, "'" . ProviderHealth::LOG_OPTION . "'" ) ) {
+		$busy = true;
+		$raw  = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", ProviderHealth::LOG_OPTION ) );
+		$all  = (array) maybe_unserialize( (string) $raw );
+		array_unshift( $all, array( 'at' => '1', 'type' => 'down', 'kind' => 'rate', 'status' => '429', 'channel' => 'web', 'detail' => 'other request', 'host' => 'api.x.ai', 'since' => '1', 'mailed' => '' ) );
+		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", maybe_serialize( $all ), ProviderHealth::LOG_OPTION ) );
+	}
+	return $sql;
+};
+add_filter( 'query', $nested );
+$log->invoke( $health, array( 'at' => '2', 'type' => 'down', 'kind' => 'credit', 'status' => '402', 'channel' => 'web', 'detail' => 'this request', 'host' => 'api.x.ai', 'since' => '2', 'mailed' => '' ) );
+remove_filter( 'query', $nested );
+wp_cache_flush();
+$details = array_column( (array) get_option( ProviderHealth::LOG_OPTION, array() ), 'detail' );
+check( $busy && in_array( 'other request', $details, true ) && in_array( 'this request', $details, true ), 'two alerts logged at the same moment are both kept' );
+
+remove_filter( 'pre_wp_mail', $catch, 10 );
+update_option( Plugin::OPTION, $saved_set );
+foreach ( array( ProviderHealth::OPTION => $saved_health, ProviderHealth::LOG_OPTION => $saved_log ) as $name => $value ) {
+	null === $value ? delete_option( $name ) : update_option( $name, $value );
+}
+q( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'doorman\\_ai\\_alert\\_mail\\_%'" );
+wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
+wp_cache_flush();
+
+// Reactivating during an outage puts the hourly provider check back, once.
+function probe_events(): int {
+	$n = 0;
+	foreach ( (array) _get_cron_array() as $hooks ) {
+		$n += isset( $hooks[ ProviderHealth::PROBE_HOOK ] ) ? count( $hooks[ ProviderHealth::PROBE_HOOK ] ) : 0;
+	}
+	return $n;
+}
+$saved_health = get_option( ProviderHealth::OPTION, null );
+update_option( ProviderHealth::OPTION, array( 'broken' => true, 'kind' => 'credit', 'status' => 402, 'channel' => 'chat', 'since' => time(), 'last' => time(), 'streak' => 3, 'caps' => array() ), true );
+Plugin::deactivate();
+check( 0 === probe_events(), 'deactivating clears the hourly provider check' );
+Plugin::activate();
+check( 1 === probe_events(), 'reactivating during an outage schedules the hourly provider check again' );
+Plugin::activate();
+check( 1 === probe_events(), 'activating again does not add a second provider check' );
+update_option( ProviderHealth::OPTION, array( 'broken' => false ), true );
+Plugin::deactivate();
+Plugin::activate();
+check( 0 === probe_events(), 'reactivating with the provider answering schedules no provider check' );
+if ( null === $saved_health ) {
+	delete_option( ProviderHealth::OPTION );
+} else {
+	update_option( ProviderHealth::OPTION, $saved_health, true );
+}
+delete_transient( 'doorman_ai_activated' );
 
 // Leave a clean install behind.
 drop_all();

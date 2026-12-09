@@ -102,6 +102,7 @@ Both are documented at [https://drmn.ai/docs](https://drmn.ai/docs).
 ```sh
 php -l doorman-ai.php          # and the other PHP files
 php tests/run.php              # core unit tests, no WordPress
+node tests/widget-links.test.mjs  # how the chat widget cuts links out of replies
 ```
 
 `php tests/wordpress/run.php /path/to/wordpress` runs the database tests against a throwaway WordPress with Doorman.ai active. `tests/e2e/` and `tests/woocommerce/orders.php` need that kind of site too. See [docs/TESTING.md](docs/TESTING.md).

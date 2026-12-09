@@ -45,6 +45,7 @@ final class Widget {
 					'chat'     => $chat,
 					'voice'    => $voice,
 					'position' => $position,
+					'askLinkText' => (bool) $this->plugin->setting( 'ask_link_text' ),
 					'color'    => sanitize_hex_color( (string) $this->plugin->setting( 'color' ) ) ?: '#1f2937',
 					'text'     => array(
 						/* translators: %s: site name */
@@ -63,6 +64,7 @@ final class Widget {
 						'mic'        => __( 'Allow the microphone to talk with the assistant.', 'doorman-ai' ),
 						'error'      => __( 'Something went wrong. Please try again.', 'doorman-ai' ),
 						'ended'      => __( 'Call ended.', 'doorman-ai' ),
+						'sent'       => __( 'Request sent.', 'doorman-ai' ),
 					),
 				)
 			) . ';',

@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.4
+Stable tag: 0.3.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -60,10 +60,32 @@ Personal agents find the new endpoint through /.well-known/poppy.json on their n
 
 == Changelog ==
 
+= 0.3.7 =
+* Cheaper replies with the AI provider's prompt cache. The instructions and site information now come first and stay the same on every request, so xAI (and OpenAI) bill them at the lower cached rate after the first message. The pages found for each question go just before the latest message instead of inside the instructions.
+* On xAI, each chat and each personal agent conversation now sends its own conversation id (x-grok-conv-id), so all of its requests reach the same cache. Website chats use a random id from the widget, hashed before it leaves your site.
+* Long chats are cut from the start in steps of 6 messages (website, up to 16) or 10 (personal agents, up to 30) instead of one at a time, so the start of each request stays the same for several turns.
+* Settings: a new Prompt cache row in Status shows the last 7 days of requests, prompt tokens, how many came from the cache, and reply tokens.
+
+= 0.3.6 =
+* New: alerts when the AI provider stops answering. When chat, voice, or agent replies fail because the account is out of credit, the key is refused, or the model is unknown, the site's admins get an email right away. Rate limits, provider errors, and timeouts count after 3 failures in a row. At most one email per problem every 6 hours, and one more when the assistant answers again.
+* While it lasts, a notice shows on every wp-admin screen for administrators, with what went wrong, what to do, and a Check again button. Each person can dismiss it until the next problem.
+* Settings: new Alerts section (on by default; send to the admin email or another address, optionally to every administrator). The last 30 alerts are listed at the bottom of the settings page, with whether the email went out, in case the site can't send email.
+* While it's down, the plugin asks the provider again every hour, so a fix is noticed without visitor traffic.
+* Visitors and personal agents now get a clear message that the assistant is unavailable, instead of a generic error, and the widget leaves that message out of the conversation it sends back.
+* The settings page's AI provider check now says what to do for each kind of failure.
+
+= 0.3.5 =
+* Links in the assistant's chat replies are now clickable and open in a new tab.
+* New: Requests from visitors (off by default). In the chat, the assistant can take a request such as booking a consultation: it asks for a name, an email or phone, and what you set under "What to ask for", reads the details back, and only after the visitor confirms, emails them to you. It never books or promises anything. Requests are also listed on the settings page, with whether the email went out, and are kept on your site (the last 50) until you delete the plugin.
+* At most 3 requests per visitor and 30 per site each day.
+
 = 0.3.4 =
 * New setting: Widget position, under Settings → Doorman.ai → On your website. Bottom right is the default. Bottom left, bottom center, middle right, and middle left move the button clear of another chat bubble, such as WhatsApp or live chat. On a narrow screen the middle positions drop to the bottom of that side.
 * Developers can override the position on one page with the doorman_ai_widget_position filter. An empty or unknown value is treated as bottom right.
 * The voice site-search endpoint now accepts requests only from this site's own pages, the same way chat and voice session requests do.
+* A chat link can ask a question for the visitor: end it with #doorman-chat= and the question, or add a data-doorman-ask attribute. The chat opens and sends it.
+* New setting, Chat links (on by default): a plain #doorman-chat link sends its own text, such as "Book a style consultation", as the first question. Each question is one chat reply on your AI account.
+* The same question isn't sent twice on one page view, and a question in the page address isn't sent again on reload.
 
 = 0.3.3 =
 * The plugin's name is now written Doorman.ai, in the plugins list, under Settings, and in its notices. Nothing else changes: same folder, settings, tables, and endpoints, so it updates in place.

@@ -18,6 +18,10 @@ final class Rest {
 
 	private const ID = '(?P<id>[A-Za-z0-9_-]{1,256})';
 
+	/** The most website chat messages sent to the AI, and how many it drops at a time past that (see ChatBrain::window). */
+	public const CHAT_HISTORY = 16;
+	public const CHAT_STEP    = 6;
+
 	public function __construct( private Plugin $plugin ) {}
 
 	public function register(): void {
@@ -240,7 +244,7 @@ final class Rest {
 			return $this->fail( 429, __( 'You\'re sending messages quickly. Please wait a few minutes.', 'doorman-ai' ) );
 		}
 		$messages = array();
-		foreach ( array_slice( (array) $request->get_param( 'messages' ), -12 ) as $message ) {
+		foreach ( array_slice( (array) $request->get_param( 'messages' ), -40 ) as $message ) {
 			$role    = is_array( $message ) ? ( $message['role'] ?? '' ) : '';
 			$content = is_array( $message ) && is_string( $message['content'] ?? null ) ? trim( $message['content'] ) : '';
 			if ( in_array( $role, array( 'user', 'assistant' ), true ) && '' !== $content ) {
@@ -253,15 +257,42 @@ final class Rest {
 		if ( ! $messages || 'user' !== end( $messages )['role'] ) {
 			return $this->fail( 400, 'Send at least one message from the visitor.' );
 		}
+		$messages = \DoormanAi\Core\ChatBrain::window( $messages, self::CHAT_HISTORY, self::CHAT_STEP );
+		$context  = array( 'channel' => 'web' );
+		$chat_id  = $request->get_param( 'conversation' );
+		if ( is_string( $chat_id ) && 1 === preg_match( '/^[A-Za-z0-9-]{16,64}$/', $chat_id ) ) {
+			// The widget's random id for this chat, hashed so the provider never sees the visitor's own value.
+			$context['conversation'] = 'web-' . substr( hash_hmac( 'sha256', $chat_id, wp_salt( 'auth' ) ), 0, 32 );
+		}
 		try {
-			$reply = trim( $this->plugin->brain()->reply( $messages, array( 'channel' => 'web' ) ) );
+			$reply = trim( $this->plugin->brain()->reply( $messages, $context ) );
 		} catch ( \Throwable $e ) {
 			$reply = '';
 		}
-		if ( '' === $reply ) {
-			$reply = __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' );
+		$sent  = false;
+		$split = \DoormanAi\Core\VisitorRequest::extract( $reply );
+		$reply = $split['text'];
+		if ( null !== $split['request'] && $this->plugin->setting( 'requests_enabled' ) ) {
+			$sent = ( new VisitorRequests( $this->plugin ) )->submit( $split['request'] );
+			if ( ! $sent ) {
+				$reply = __( 'Sorry, I couldn\'t pass that on just now. Please try again tomorrow, or use the site\'s contact page.', 'doorman-ai' );
+			} elseif ( '' === $reply ) {
+				$reply = __( 'Thanks, I\'ve passed your request on. You\'ll hear back directly.', 'doorman-ai' );
+			}
+		} elseif ( $split['marker'] && $this->plugin->setting( 'requests_enabled' ) ) {
+			// The assistant wrote a request it got wrong, so whatever it told the visitor isn't true.
+			$reply = __( 'Sorry, I couldn\'t pass that on yet. Please send your name and an email address or phone number where the site can reach you.', 'doorman-ai' );
 		}
-		return $this->ok( array( 'reply' => $reply ) );
+		if ( '' === $reply ) {
+			// The widget shows this but leaves it out of the conversation it sends back.
+			return $this->ok(
+				array(
+					'reply'       => $this->plugin->unavailable(),
+					'unavailable' => true,
+				)
+			);
+		}
+		return $this->ok( $sent ? array( 'reply' => $reply, 'request' => true ) : array( 'reply' => $reply ) );
 	}
 
 	/** Gives the widget a short-lived token so the browser can open its own connection to the voice API. */
@@ -277,17 +308,17 @@ final class Rest {
 			|| ! $limits->allow( 'voice_' . gmdate( 'Ymd' ), (int) $this->plugin->setting( 'daily_voice' ), DAY_IN_SECONDS ) ) {
 			return $this->fail( 429, __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' ) );
 		}
-		$base     = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
-		$response = $this->plugin->http()->postJson(
-			$base . '/realtime/client_secrets',
-			array( 'Authorization' => 'Bearer ' . $this->plugin->setting( 'api_key' ) ),
-			array( 'expires_after' => array( 'seconds' => 120 ) ),
-			15
-		);
-		$token    = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
-		if ( ! is_string( $token ) || '' === $token ) {
-			return $this->fail( 502, __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' ) );
+		$health = $this->plugin->health();
+		$token  = $health->voiceToken();
+		if ( null === $token ) {
+			return $this->fail(
+				502,
+				$health->broken()
+					? __( 'Sorry, the assistant is unavailable right now. Please try again later.', 'doorman-ai' )
+					: __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' )
+			);
 		}
+		$base = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
 		return $this->ok(
 			array(
 				'url'         => 'wss://' . wp_parse_url( $base, PHP_URL_HOST ) . '/v1/realtime?model=' . rawurlencode( (string) $this->plugin->setting( 'voice_model' ) ),

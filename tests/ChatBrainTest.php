@@ -10,6 +10,8 @@ use DoormanAi\Core\Knowledge;
 final class FakeProvider implements Http {
 	/** @var array<int,array<string,mixed>> */
 	public array $sent = array();
+	/** @var array<int,array<string,string>> */
+	public array $headers = array();
 
 	/** @param array<int,array{status:int,body:string}> $answers */
 	public function __construct( public array $answers ) {}
@@ -19,7 +21,8 @@ final class FakeProvider implements Http {
 	}
 
 	public function postJson( string $url, array $headers, array $json, int $timeout = 40 ): ?array {
-		$this->sent[] = $json;
+		$this->sent[]    = $json;
+		$this->headers[] = $headers;
 		return array_shift( $this->answers );
 	}
 }
@@ -74,6 +77,15 @@ $http = new FakeProvider( array( $ok( 'A long answer that stops', 'length' ) ) )
 check( 'A long answer that stops …' === $brain( $http, array( 'max_reply_tokens' => 10 ) )->reply( $ask, array() ), 'a reply cut off by the cap ends with an ellipsis' );
 $http = new FakeProvider( array( $ok( '', 'length' ) ) );
 check( '' === $brain( $http, array( 'max_reply_tokens' => 10 ) )->reply( $ask, array() ), 'a reply with nothing left after the cap is empty, so the site\'s fallback line is used' );
+
+$http = new FakeProvider( array( array( 'status' => 200, 'body' => '{"choices":[]}' ) ) );
+try {
+	$brain( $http, array() )->reply( $ask, array() );
+	$kind = '';
+} catch ( \DoormanAi\Core\ProviderError $e ) {
+	$kind = $e->kind();
+}
+check( 'request' === $kind, 'an answer with no text, not cut by the cap, is a provider failure' );
 
 // The validator's test messages.
 check( Conversations::isTestMessage( 'Validator test message. Please ignore.' ), 'the validator\'s test message is recognised' );

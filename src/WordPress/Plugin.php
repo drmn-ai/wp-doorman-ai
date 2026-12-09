@@ -76,6 +76,7 @@ final class Plugin {
 		Migration::maybeRun();
 		add_action( 'init', array( $this, 'maybeInstall' ), 1 );
 		add_action( 'doorman_ai_tidy', array( $this, 'tidy' ) );
+		add_action( ProviderHealth::PROBE_HOOK, array( $this->health(), 'probe' ) );
 		add_action( 'shutdown', array( $this, 'runJobs' ), 0 );
 
 		( new Discovery( $this ) )->register();
@@ -84,6 +85,7 @@ final class Plugin {
 		( new Widget( $this ) )->register();
 		if ( is_admin() ) {
 			( new Admin( $this ) )->register();
+			$this->health()->register();
 		}
 	}
 
@@ -101,6 +103,10 @@ final class Plugin {
 			'signin_enabled' => 1,
 			'chat_enabled'   => 1,
 			'voice_enabled'  => 1,
+			'ask_link_text'  => 1,
+			'requests_enabled' => 0,
+			'requests_email' => '',
+			'requests_ask'   => '',
 			'assistant_name' => '',
 			'greeting'       => '',
 			'instructions'   => '',
@@ -113,6 +119,9 @@ final class Plugin {
 			'voice_minutes'  => 5,
 			'max_reply_tokens' => 1500,
 			'blocked_agents' => '',
+			'alerts_enabled' => 1,
+			'alerts_email'   => '',
+			'alerts_all_admins' => 0,
 		);
 	}
 
@@ -201,13 +210,21 @@ final class Plugin {
 				'instructions'   => (string) $this->setting( 'instructions' ),
 				'assistant_name' => (string) $this->setting( 'assistant_name' ),
 				'max_reply_tokens' => (int) $this->setting( 'max_reply_tokens' ),
-			)
+				'requests'       => (bool) $this->setting( 'requests_enabled' ),
+				'requests_ask'   => (string) $this->setting( 'requests_ask' ),
+			),
+			array( Usage::class, 'record' )
 		);
+	}
+
+	/** Notices when the AI provider stops answering, and tells the site's admins. */
+	public function health(): ProviderHealth {
+		return $this->services['health'] ??= new ProviderHealth( $this );
 	}
 
 	public function brain(): BudgetedBrain {
 		return $this->services['brain'] ??= new BudgetedBrain(
-			apply_filters( 'doorman_ai_brain', $this->chatBrain(), $this ),
+			apply_filters( 'doorman_ai_brain', new WatchedBrain( $this->chatBrain(), $this->health(), '' !== (string) $this->setting( 'api_key' ) ), $this ),
 			$this->limits(),
 			(int) $this->setting( 'daily_replies' )
 		);
@@ -264,11 +281,18 @@ final class Plugin {
 				'max_wait'       => (int) apply_filters( 'doorman_ai_max_wait', 25 ),
 				'assistant_name' => (string) $this->setting( 'assistant_name' ),
 				'no_person'      => '' !== $no_person ? $no_person : __( 'No one is available to join this conversation right now. I can keep helping here, or you can reach the team through the contact details on the website.', 'doorman-ai' ),
-				'unavailable'    => __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' ),
+				'unavailable'    => array( $this, 'unavailable' ), // Asked when needed, so a failure that just opened an outage is told so.
 				'sign_in'        => __( 'To answer that I need to see your account on this site. Please connect it, then ask again.', 'doorman-ai' ),
 			),
 			$this->accounts()
 		);
+	}
+
+	/** What visitors and agents are told when no reply could be written. */
+	public function unavailable(): string {
+		return $this->health()->broken()
+			? __( 'Sorry, this site\'s assistant is unavailable right now. The site owner has been notified. Please try again later, or use the contact details on the website.', 'doorman-ai' )
+			: __( 'Sorry, I can\'t answer right now. Please try again later.', 'doorman-ai' );
 	}
 
 	/** Runs a job once the response has been sent, when the server can do that, and right away when it can't. */
@@ -310,11 +334,13 @@ final class Plugin {
 		if ( ! wp_next_scheduled( 'doorman_ai_tidy' ) ) {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'doorman_ai_tidy' );
 		}
+		self::instance()->health()->resume(); // Deactivating cleared the hourly check; an outage still needs it.
 		set_transient( 'doorman_ai_activated', 1, 60 );
 	}
 
 	public static function deactivate(): void {
 		wp_clear_scheduled_hook( 'doorman_ai_tidy' );
+		wp_clear_scheduled_hook( ProviderHealth::PROBE_HOOK );
 	}
 
 	public function maybeInstall(): void {
