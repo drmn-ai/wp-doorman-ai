@@ -370,6 +370,49 @@ check( 1 === count( $ups ) && '1' === $ups[0]['mailed'], 'its recovery is logged
 remove_filter( 'pre_http_request', $answer, 10 );
 update_option( Plugin::OPTION, $saved_key );
 
+// "Check again" shows what that check found, even when another check ran in between.
+$admins = get_users( array( 'role' => 'administrator', 'number' => 1, 'fields' => 'ID' ) );
+wp_set_current_user( (int) ( $admins[0] ?? 1 ) );
+$press = function () use ( $health ): string {
+	$_REQUEST['_wpnonce'] = wp_create_nonce( 'doorman_ai_recheck' );
+	$stop                 = function ( $location ) {
+		throw new RuntimeException( (string) $location );
+	};
+	add_filter( 'wp_redirect', $stop );
+	try {
+		$health->recheck();
+	} catch ( RuntimeException $e ) {
+		parse_str( (string) wp_parse_url( $e->getMessage(), PHP_URL_QUERY ), $query );
+		return (string) ( $query['doorman_ai_checked'] ?? '' );
+	} finally {
+		remove_filter( 'wp_redirect', $stop );
+		unset( $_REQUEST['_wpnonce'] );
+	}
+	return '';
+};
+$shown = function ( string $token ) use ( $health ): string {
+	$_GET['doorman_ai_checked'] = $token;
+	ob_start();
+	$health->notice();
+	unset( $_GET['doorman_ai_checked'] );
+	return (string) ob_get_clean();
+};
+update_option( Plugin::OPTION, array_merge( $saved_key, array( 'api_key' => '' ) ) );
+$no_key = $press();
+update_option( Plugin::OPTION, array_merge( $saved_key, array( 'api_key' => 'test-key', 'voice_enabled' => 0 ) ) );
+add_filter( 'pre_http_request', $answer, 10, 3 );
+$health->check( 'probe' );                          // Another check answers before the page loads.
+$works = $press();
+remove_filter( 'pre_http_request', $answer, 10 );
+set_transient( 'doorman_ai_provider_check', array( false, 'Something else failed.' ), 10 * MINUTE_IN_SECONDS );
+$page = $shown( $no_key );
+check( '' !== $no_key && str_contains( $page, 'notice-warning' ) && str_contains( $page, 'No API key' ) && ! str_contains( $page, 'notice-success' ), 'Check again with no API key says so, though a later check answered' );
+$page = $shown( $works );
+check( '' !== $works && str_contains( $page, 'notice-success' ) && ! str_contains( $page, 'Something else' ), 'Check again that answered says so, though a later check failed' );
+check( '' === $shown( '0' ) && '' === $shown( '1' ), 'a link without a check of its own shows nothing' );
+wp_set_current_user( 0 );
+update_option( Plugin::OPTION, $saved_key );
+
 // Opening an outage keeps the email notes of every outage a request may still be finishing: one
 // whose next outage began less than an hour ago, however many outages came since. Older ones go.
 $since   = (int) $since;

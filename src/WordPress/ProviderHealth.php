@@ -39,6 +39,9 @@ final class ProviderHealth {
 	private const KEEP = 30;
 	/** How long after the next outage began an outage's email notes are kept: longer than any request runs. */
 	private const SETTLED = HOUR_IN_SECONDS;
+
+	/** Transient prefix for one "Check again" result, keyed by a token in the redirect. */
+	private const CHECKED = 'doorman_ai_checked_';
 	/**
 	 * How long, in seconds, a change keeps being read and tried again when other requests keep
 	 * writing first. Every request that writes takes the same named lock, so in practice the first
@@ -755,13 +758,15 @@ final class ProviderHealth {
 		}
 		$state = $this->state();
 		if ( ! $state['broken'] ) {
-			$checked = isset( $_GET['doorman_ai_checked'] ) ? sanitize_key( wp_unslash( $_GET['doorman_ai_checked'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-			if ( '1' === $checked ) {
+			$checked = $this->checked();
+			if ( null === $checked ) {
+				return;
+			}
+			if ( $checked[0] ) {
 				echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Doorman.ai: the assistant answered the test question. It\'s working.', 'doorman-ai' ) . '</p></div>';
-			} elseif ( '0' === $checked ) {
+			} else {
 				// It failed, but not often enough yet to call it an outage: say what the check found.
-				$result = get_transient( 'doorman_ai_provider_check' );
-				$words  = is_array( $result ) && isset( $result[1] ) ? (string) $result[1] : __( 'The test question failed.', 'doorman-ai' );
+				$words = '' !== $checked[1] ? $checked[1] : __( 'The test question failed.', 'doorman-ai' );
 				echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html( 'Doorman.ai: ' . $words ) . '</p></div>';
 			}
 			return;
@@ -772,7 +777,8 @@ final class ProviderHealth {
 			return;
 		}
 		$recheck = wp_nonce_url( admin_url( 'admin-post.php?action=doorman_ai_recheck' ), 'doorman_ai_recheck' );
-		$still   = isset( $_GET['doorman_ai_checked'] ); // phpcs:ignore WordPress.Security.NonceVerification
+		$checked = $this->checked();
+		$still   = null !== $checked && ! $checked[0];
 		printf(
 			'<div class="notice notice-error%1$s" id="doorman-ai-alert" data-nonce="%2$s"><p><strong>%3$s</strong> %4$s</p><p>%5$s</p><p>%6$s</p><p><a class="button button-primary" href="%7$s">%8$s</a> <a class="button" href="%9$s">%10$s</a></p></div>',
 			$settings ? '' : ' is-dismissible',
@@ -819,9 +825,38 @@ final class ProviderHealth {
 			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'doorman-ai' ), 403 );
 		}
 		check_admin_referer( 'doorman_ai_recheck' );
-		$ok   = $this->check( 'test' )[0];
+		$result = $this->check( 'test' );
+		// Keep this check's own answer for the page we send them back to, so another check
+		// (the hourly probe, another admin) can't change what this one is said to have found.
+		$token = bin2hex( random_bytes( 8 ) );
+		set_transient(
+			self::CHECKED . $token,
+			array(
+				'user' => get_current_user_id(),
+				'ok'   => (bool) $result[0],
+				'says' => (string) $result[1],
+			),
+			10 * MINUTE_IN_SECONDS
+		);
 		$back = wp_get_referer();
-		wp_safe_redirect( add_query_arg( 'doorman_ai_checked', $ok ? '1' : '0', $back ? $back : admin_url( 'options-general.php?page=doorman-ai' ) ) );
+		wp_safe_redirect( add_query_arg( 'doorman_ai_checked', $token, $back ? $back : admin_url( 'options-general.php?page=doorman-ai' ) ) );
 		exit;
+	}
+
+	/**
+	 * What the "Check again" this page came back from found, if it was this admin's.
+	 *
+	 * @return array{0: bool, 1: string}|null
+	 */
+	private function checked(): ?array {
+		$token = isset( $_GET['doorman_ai_checked'] ) ? sanitize_key( wp_unslash( $_GET['doorman_ai_checked'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		if ( 1 !== preg_match( '/^[0-9a-f]{16}$/', $token ) ) {
+			return null;
+		}
+		$found = get_transient( self::CHECKED . $token );
+		if ( ! is_array( $found ) || (int) ( $found['user'] ?? 0 ) !== get_current_user_id() ) {
+			return null;
+		}
+		return array( (bool) ( $found['ok'] ?? false ), (string) ( $found['says'] ?? '' ) );
 	}
 }
