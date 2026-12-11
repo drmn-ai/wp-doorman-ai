@@ -644,6 +644,10 @@ final class Admin {
 		if ( ! $https ) {
 			return array( false, $label, esc_html__( 'Deepgram accepted the key, but voice needs HTTPS before visitors can use it. Change your site address to https:// in Settings → General.', 'doorman-ai' ) );
 		}
+		$endpoint = Voice::effectiveEndpoint( (string) $p->setting( 'deepgram_think_provider' ), (string) $p->setting( 'deepgram_think_endpoint' ) );
+		if ( '' !== $endpoint ) {
+			return array( true, $label, esc_html__( 'Deepgram granted a voice token and the site uses HTTPS. The custom model address is not tested, and Deepgram calls it without your chat API key. Use a managed model when that address needs the key.', 'doorman-ai' ) );
+		}
 		return array( true, $label, esc_html( (string) $check['message'] ) );
 	}
 

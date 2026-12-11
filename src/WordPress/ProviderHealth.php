@@ -197,15 +197,11 @@ final class ProviderHealth {
 					return null;
 				}
 				// Deepgram voice and chat use different keys. A grant does not end a chat outage,
-				// and a chat reply does not end a Deepgram outage. xAI still shares one key.
-				if ( Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() ) {
-					$host = (string) ( $state['host'] ?? '' );
-					if ( 'voice' === $cap && 'api.deepgram.com' !== $host && ! in_array( 'voice', $state['caps'], true ) ) {
-						return null;
-					}
-					if ( 'text' === $cap && 'api.deepgram.com' === $host && ! in_array( 'text', $state['caps'], true ) ) {
-						return null;
-					}
+				// and a chat reply does not end an active Deepgram voice outage. Once voice is
+				// turned off, dropVoice() retires that capability, and chat may record recovery.
+				// xAI still shares one key.
+				if ( self::isolatesProvider( $this->plugin->voiceProvider(), $cap, (string) ( $state['host'] ?? '' ), $state['caps'] ) ) {
+					return null;
 				}
 				// A voice call working says nothing about a chat model that doesn't exist, or about
 				// voice requests that keep being refused, and the other way round.
@@ -617,6 +613,23 @@ final class ProviderHealth {
 		$won = 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $name, $old ) );
 		wp_cache_delete( $name, 'options' );
 		return $won;
+	}
+
+	/**
+	 * Whether a success on one capability must leave the other provider's outage alone.
+	 * An active Deepgram voice outage stays up when chat answers. After voice is turned
+	 * off, that capability is gone, so chat may clear the leftover record.
+	 *
+	 * @param list<string> $caps
+	 */
+	private static function isolatesProvider( string $voiceProvider, string $cap, string $host, array $caps ): bool {
+		if ( Voice::PROVIDER_DEEPGRAM !== $voiceProvider ) {
+			return false;
+		}
+		if ( 'voice' === $cap && 'api.deepgram.com' !== $host && ! in_array( 'voice', $caps, true ) ) {
+			return true;
+		}
+		return 'text' === $cap && 'api.deepgram.com' === $host && in_array( 'voice', $caps, true ) && ! in_array( 'text', $caps, true );
 	}
 
 	/** `voice` for voice calls, `text` for everything that goes through chat. */
