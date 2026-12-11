@@ -31,8 +31,8 @@ import sys, zipfile
 from pathlib import Path
 
 root, out, version = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-skip_dirs = {".git", ".github", "tests", "docs", "scripts", "node_modules", ".cursor"}
-skip_names = {".gitignore", ".gitattributes", ".DS_Store"}
+skip_dirs = {".git", ".github", "tests", "docs", "scripts", "node_modules", ".cursor", "vendor", ".phpunit.cache"}
+skip_names = {".gitignore", ".gitattributes", ".DS_Store", "composer.json", "composer.lock", "phpunit.xml.dist"}
 
 def allowed(path: Path) -> bool:
     rel = path.relative_to(root)
@@ -53,7 +53,8 @@ with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         count += 1
     names = zf.namelist()
 
-forbidden = (".git/", ".github/", "tests/", "node_modules/", "docs/", "scripts/")
+forbidden = (".git/", ".github/", "tests/", "node_modules/", "docs/", "scripts/", "vendor/", ".phpunit.cache/")
+forbidden_names = {"composer.json", "composer.lock", "phpunit.xml.dist"}
 if not names:
     sys.exit("zip is empty")
 for name in names:
@@ -65,6 +66,8 @@ for name in names:
     for prefix in forbidden:
         if rest.startswith(prefix) or f"/{prefix}" in "/" + rest:
             sys.exit(f"forbidden path in zip: {name}")
+    if Path(rest).name in forbidden_names:
+        sys.exit(f"forbidden path in zip: {name}")
 header = zipfile.ZipFile(out).read("doorman-ai/doorman-ai.php").decode("utf-8")
 stable = zipfile.ZipFile(out).read("doorman-ai/readme.txt").decode("utf-8")
 if f"* Version:           {version}" not in header:

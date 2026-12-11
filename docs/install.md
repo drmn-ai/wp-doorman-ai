@@ -50,11 +50,15 @@ On activation the plugin creates its database tables and schedules a daily clean
 
 ## 3. Add your API key
 
-In **Settings → Doorman.ai**, under **AI provider**:
+In **Settings → Doorman.ai**, open the **Chat & Voice** tab. Under **Text Chat**:
 
-1. Paste your xAI key in **API key**.
-2. Leave **Chat model** (`grok-4.7`) and **API address** (`https://api.x.ai/v1`) as they are, unless you know you want another model.
+1. Leave **Chat provider** on **xAI (Grok)** and paste your xAI key in **API key**.
+2. Leave **Chat model** (`grok-4.7`) as it is. **API address** (`https://api.x.ai/v1`) is under **Advanced**.
 3. Click **Save Changes**.
+
+**OpenAI.** Choose **OpenAI** as the chat provider. The model becomes `gpt-5.5` and the address becomes `https://api.openai.com/v1`. Pick another documented model, or **Custom…**, if you want one. The key link opens `platform.openai.com`.
+
+**Another chat API.** Choose **Custom OpenAI-compatible**, open **Advanced**, and paste the provider's HTTPS address. Type the model id under **Custom…**. A model or voice that is not in a dropdown is kept.
 
 The key is stored in the site's database. Once saved, the field shows only its last four characters. Tick **Remove the saved key** to delete it.
 
@@ -66,7 +70,7 @@ define( 'DOORMAN_AI_API_KEY', 'your-xai-key' );
 
 The older name `OPEN_CONCIERGE_API_KEY` still works for the chat key.
 
-**Other chat providers.** Chat and agent replies work with any provider that offers an OpenAI-style chat completions API: change **API address** and **Chat model**. xAI voice needs the address `https://api.x.ai/v1` and this same key. Deepgram voice does not: choose **Deepgram** under **Voice provider** and add its own key. Chat keeps using the address and key above.
+xAI voice needs the address `https://api.x.ai/v1` and this same key. Deepgram voice does not: on the same tab, under **Voice Calls**, choose **Deepgram** and add its own key. Chat keeps using the address and key above.
 
 **Deepgram voice key.** Paste it in **Deepgram API key**, or keep it out of the database:
 
@@ -95,7 +99,7 @@ The top of **Settings → Doorman.ai** is a checklist. A green check means that 
 
 ## 5. Set up the chat and voice widgets
 
-Under **On your website**:
+**Assistant & Widget** has the name, greeting, instructions, color, position, and `#doorman-chat` links. **Chat & Voice** has the provider settings below. **Enable chat** and **Enable voice** hide the rest of their sections until you turn them on again. The saved values stay.
 
 | Setting | What it does |
 |---|---|
@@ -106,13 +110,13 @@ Under **On your website**:
 | Instructions | Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products. |
 | Color | The widget's color. Also used for the main button on the sign-in pages. |
 | Widget position | Where the chat button sits: bottom right (the default), bottom left, bottom center, middle right, or middle left. Use it to move the button clear of another chat bubble, such as WhatsApp or live chat. On a narrow screen the middle positions drop to the bottom of that side. |
-| Voice provider | `xAI` (the default) or `Deepgram`. xAI uses the API key and address under AI provider. Deepgram uses its own key, and chat stays on whatever provider you set. Deepgram's fields are hidden while xAI is selected. |
-| Voice | xAI voice name. Default `eve`. |
-| Voice model | xAI voice model. Default `grok-voice-latest`. |
+| Voice provider | `xAI` (the default) or `Deepgram`. xAI uses the API key and address from Text Chat, and warns when that address is not `https://api.x.ai/v1`. Deepgram uses its own key. Deepgram's fields are hidden while xAI is selected. |
+| Voice | xAI voices: `eve` (the default), `ara`, `rex`, `sal`, and `leo`. Custom keeps any other name. |
+| Voice model | Default `grok-voice-latest`. `grok-voice-3.0` is also listed. Custom keeps any other id. |
 | Deepgram API key | Minted into a short-lived token for each call. Stored as entered; the settings field is masked. Or set with `DOORMAN_AI_DEEPGRAM_API_KEY` in `wp-config.php`, which hides the field. |
-| Speech model | Deepgram speech-to-text. Default `nova-3`. |
-| Think provider / Think model | Who answers during a Deepgram call. Default is Deepgram's managed OpenAI model `gpt-4o-mini`. Other managed providers: Anthropic, Google, Groq, NVIDIA, and Deepgram's own model. |
-| Speak voice | Deepgram text-to-speech voice. Default `aura-2-thalia-en`. A Flux voice such as `flux-kit-en` uses the v2 API. |
+| Speech model | `nova-3` (the default), `nova-2`, or `flux-general-en`. A Flux model uses the v2 API. Custom keeps any other id. |
+| Think provider / Think model | Who answers during a Deepgram call. The model list follows the provider, and changing the provider selects its documented default (`gpt-4o-mini` for OpenAI). Custom keeps any other model id. |
+| Speak voice | Curated Aura-2 and Flux voices. Default `aura-2-thalia-en`. A Flux voice such as `flux-kit-en` uses the v2 API. Custom keeps any other Deepgram voice id. |
 | Voice region | Where the Deepgram call is processed. Global, United States, European Union, Australia, or India. The token is still minted at `https://api.deepgram.com/v1/auth/grant`. |
 | Custom model address | Optional OpenAI-compatible chat completions URL. Leave it empty to use the managed model. Deepgram calls it without your chat API key. A Deepgram think provider ignores this address. |
 
