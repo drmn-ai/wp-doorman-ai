@@ -213,13 +213,13 @@ final class LeadCapture extends PluginCapability {
 		if ( $id > 0 && $mailed ) {
 			$this->plugin->db()->run( 'UPDATE ' . $this->plugin->db()->prefix() . 'leads SET mailed = 1 WHERE id = ?', array( $id ) );
 		}
-		/**
-		 * Fires when a lead has been stored or emailed.
-		 *
-		 * @param array{name:string,email:string,summary:string,page:string,channel:string,id:int} $clean
-		 */
-		do_action( 'doorman_ai_lead_captured', $clean );
 		if ( $id > 0 ) {
+			/**
+			 * Fires when the lead row has been stored. `id` is that row.
+			 *
+			 * @param array{name:string,email:string,summary:string,page:string,channel:string,id:int} $clean
+			 */
+			do_action( 'doorman_ai_lead_captured', $clean );
 			$forward = $clean;
 			$this->plugin->defer( function () use ( $forward ): void {
 				$this->forward( $forward );

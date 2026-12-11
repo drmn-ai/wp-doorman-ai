@@ -140,7 +140,7 @@ Voice uses the `capture_lead` tool instead, so the assistant never reads the bra
 
 Limits: 5 leads per visitor and 50 for the site, each UTC day.
 
-After a lead is saved, Doorman.ai fires `doorman_ai_lead_captured` with the lead array (`name`, `email`, `summary`, `page`, `channel`, `id`). Return false from `doorman_ai_lead_email` to skip the email.
+After a lead row is saved, Doorman.ai fires `doorman_ai_lead_captured` with the lead array (`name`, `email`, `summary`, `page`, `channel`, `id`). The action does not fire when the row could not be stored. Return false from `doorman_ai_lead_email` to skip the email.
 
 A webhook, when set, is an `https` URL. The JSON body is filterable with `doorman_ai_lead_webhook_payload`. Private and loopback addresses are refused.
 
@@ -172,7 +172,7 @@ Three tools:
 | Tool | Channels | What it returns |
 |---|---|---|
 | `lookup_product` | chat, voice, personal agents | Live price, regular price, sale price, currency, stock, and variations (size, color, and so on) for a published product. |
-| `lookup_guest_order` | chat, voice | Status, date, items, total, shipping, and tracking, only when the order number and the billing email both match. A missing order and a wrong email are the same reply. The billing email, phone, and street address are not included. |
+| `lookup_guest_order` | chat, voice | Status, date, items, total, shipping, and tracking, only when the order number and the billing email both match. This includes an order placed on an account: it is the same check as WooCommerce's order tracking form. A missing order and a wrong email are the same reply. The billing email, phone, and street address are not included. |
 | `prepare_add_to_cart` | chat, voice | A button in the widget. The item is added when the visitor clicks, through `POST /wp-json/doorman-ai/v1/cart/add`, which uses the visitor's WooCommerce cart. If that call cannot run, the button falls back to a `?add-to-cart=` URL. |
 
 Guest order lookup allows 8 checks per visitor every 10 minutes. The chat can also end a reply with `[[add-to-cart: {"product_id":10,"variation_id":11,"quantity":1}]]`. The ids are checked against the live product before a button is shown.

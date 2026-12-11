@@ -176,6 +176,10 @@ final class WooShop extends PluginCapability {
 	}
 
 	/**
+	 * Order number plus billing email, including an order placed on an account.
+	 * That is the same check as WooCommerce's order tracking form. A signed-in agent
+	 * still cannot see guest orders; this path does not use the account connection.
+	 *
 	 * @param array<string,mixed> $args
 	 * @param array<string,mixed> $context
 	 * @return array<string,mixed>
