@@ -64,7 +64,7 @@ Personal agents find the new endpoint through /.well-known/poppy.json on their n
 
 = 0.3.9 =
 * Settings → Doorman.ai is now four tabs in one form: Assistant & Widget, Chat & Voice, Requests & Agents, and Alerts & Limits. Switching tabs and saving keeps every field. The open tab stays in the page address. Without JavaScript, every section stays visible and still saves.
-* Chat provider is xAI (Grok), OpenAI, or a custom OpenAI-compatible address. Choosing xAI or OpenAI fills in that provider's address and default model (grok-4.7 at https://api.x.ai/v1, gpt-5.5 at https://api.openai.com/v1), including when JavaScript is off. Custom keeps an address and model you type.
+* Chat provider is xAI (Grok), OpenAI, or a custom OpenAI-compatible address. Choosing xAI or OpenAI sets that provider's address and, unless the model is left on Custom…, its default model (grok-4.7 at https://api.x.ai/v1, gpt-5.5 at https://api.openai.com/v1). That still happens when JavaScript is off. A model left on Custom… is kept, so choose one for the new provider before saving. Custom keeps an address and model you type.
 * Model and voice fields are dropdowns of documented choices, each with Custom… for a value that is not in the list. A saved id that is not listed is kept. xAI voice offers eve, ara, rex, sal, and leo. Deepgram lists its speech models, think models, Aura and Flux voices, and region.
 * The install zip leaves out Composer and PHPUnit files, vendor/, and the PHPUnit cache.
 
