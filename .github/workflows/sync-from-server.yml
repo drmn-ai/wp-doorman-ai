@@ -37,7 +37,8 @@ jobs:
         id: app
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.DOORMAN_SYNC_APP_ID }}
+          # The App ID works here too; the action reads it like a client ID.
+          client-id: ${{ vars.DOORMAN_SYNC_APP_ID }}
           private-key: ${{ secrets.DOORMAN_SYNC_APP_PRIVATE_KEY }}
           owner: drmn-ai
           repositories: wp-doorman-ai,doorman-server
