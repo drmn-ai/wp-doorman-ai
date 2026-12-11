@@ -25,6 +25,8 @@ final class GithubUpdaterTest extends TestCase {
 		$GLOBALS['doorman_site_transient_ttl']  = array();
 		$GLOBALS['doorman_ext_object_cache']    = false;
 		$GLOBALS['doorman_cache_deleted']       = array();
+		$GLOBALS['doorman_cache_gets']          = array();
+		$GLOBALS['doorman_local_cache']         = array();
 		unset( $GLOBALS['doorman_http_response'] );
 		$_GET    = array();
 		$_SERVER['REQUEST_METHOD'] = 'GET';
@@ -363,6 +365,24 @@ final class GithubUpdaterTest extends TestCase {
 		$this->assertContains( array( 'alloptions', 'options' ), $deleted );
 		$groups = array_column( $deleted, 1 );
 		$this->assertNotContains( 'site-transient', $groups );
+	}
+
+	public function testStaleLocalCacheCannotReturnAnInvalidatedRelease(): void {
+		$GLOBALS['doorman_ext_object_cache'] = true;
+		$old = GithubUpdater::freshGeneration();
+		$new = GithubUpdater::freshGeneration();
+		set_site_transient( GithubUpdater::GENERATION, $old, 3600 );
+		// Another request wrote a new token. This request's local cache still has the old one.
+		$GLOBALS['doorman_site_transients'][ GithubUpdater::GENERATION ] = $new;
+		$GLOBALS['doorman_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => $this->body(),
+		);
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+
+		$this->assertFalse( $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE ) );
+		$this->assertSame( $new, $GLOBALS['doorman_site_transients'][ GithubUpdater::GENERATION ] );
+		$this->assertContains( array( GithubUpdater::GENERATION, 'site-transient', true ), $GLOBALS['doorman_cache_gets'] );
 	}
 
 	/** @return array<string,array{0:string}> */

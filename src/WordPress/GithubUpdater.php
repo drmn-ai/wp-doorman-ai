@@ -688,6 +688,12 @@ final class GithubUpdater {
 			}
 			return $this->readScalar( $key );
 		}
+		// Redis keeps a request-local copy. force=true reloads that copy from the
+		// persistent cache without deleting the generation.
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() && function_exists( 'wp_cache_get' ) ) {
+			$value = wp_cache_get( $key, 'site-transient', true );
+			return false === $value ? null : $value;
+		}
 		$this->bypassTransientCache( $key );
 		return $this->readScalar( $key );
 	}

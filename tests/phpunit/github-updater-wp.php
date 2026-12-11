@@ -61,6 +61,9 @@ if ( ! function_exists( 'wp_remote_retrieve_body' ) ) {
 if ( ! function_exists( 'get_site_transient' ) ) {
 	function get_site_transient( $transient ) {
 		$key = (string) $transient;
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() && function_exists( 'wp_cache_get' ) ) {
+			return wp_cache_get( $key, 'site-transient', false );
+		}
 		$all = $GLOBALS['doorman_site_transients'] ?? array();
 		return array_key_exists( $key, $all ) ? $all[ $key ] : false;
 	}
@@ -69,7 +72,8 @@ if ( ! function_exists( 'get_site_transient' ) ) {
 if ( ! function_exists( 'set_site_transient' ) ) {
 	function set_site_transient( $transient, $value, $expiration = 0 ) {
 		$key = (string) $transient;
-		$GLOBALS['doorman_site_transients'][ $key ]     = $value;
+		$GLOBALS['doorman_site_transients'][ $key ]    = $value;
+		$GLOBALS['doorman_local_cache'][ $key ]        = $value;
 		$GLOBALS['doorman_site_transient_ttl'][ $key ] = (int) $expiration;
 		return true;
 	}
@@ -77,7 +81,8 @@ if ( ! function_exists( 'set_site_transient' ) ) {
 
 if ( ! function_exists( 'delete_site_transient' ) ) {
 	function delete_site_transient( $transient ): bool {
-		unset( $GLOBALS['doorman_site_transients'][ (string) $transient ] );
+		$key = (string) $transient;
+		unset( $GLOBALS['doorman_site_transients'][ $key ], $GLOBALS['doorman_local_cache'][ $key ] );
 		return true;
 	}
 }
@@ -93,8 +98,32 @@ if ( ! function_exists( 'wp_cache_delete' ) ) {
 		$GLOBALS['doorman_cache_deleted'][] = array( (string) $key, (string) $group );
 		// An external object cache stores the site transient in this group.
 		if ( 'site-transient' === $group && wp_using_ext_object_cache() ) {
-			unset( $GLOBALS['doorman_site_transients'][ (string) $key ] );
+			unset( $GLOBALS['doorman_site_transients'][ (string) $key ], $GLOBALS['doorman_local_cache'][ (string) $key ] );
 		}
 		return true;
+	}
+}
+
+if ( ! function_exists( 'wp_cache_get' ) ) {
+	function wp_cache_get( $key, $group = '', $force = false, &$found = null ) {
+		$key = (string) $key;
+		$GLOBALS['doorman_cache_gets'][] = array( $key, (string) $group, (bool) $force );
+		if ( 'site-transient' !== $group ) {
+			$found = false;
+			return false;
+		}
+		if ( ! $force && array_key_exists( $key, $GLOBALS['doorman_local_cache'] ?? array() ) ) {
+			$found = true;
+			return $GLOBALS['doorman_local_cache'][ $key ];
+		}
+		if ( ! array_key_exists( $key, $GLOBALS['doorman_site_transients'] ?? array() ) ) {
+			$found = false;
+			unset( $GLOBALS['doorman_local_cache'][ $key ] );
+			return false;
+		}
+		$value = $GLOBALS['doorman_site_transients'][ $key ];
+		$GLOBALS['doorman_local_cache'][ $key ] = $value;
+		$found = true;
+		return $value;
 	}
 }
