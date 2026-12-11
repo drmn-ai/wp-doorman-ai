@@ -42,7 +42,9 @@ public) and writes to it through a GitHub App token. Claude's run logs stay in t
 2. **In this repository** (Settings, Secrets and variables, Actions):
    - variable `DOORMAN_SYNC_APP_ID`: the app's ID,
    - secret `DOORMAN_SYNC_APP_PRIVATE_KEY`: the private key file's contents,
-   - secret `ANTHROPIC_API_KEY`: an Anthropic API key for Claude Code.
+   - one secret for Claude Code: `CLAUDE_CODE_OAUTH_TOKEN`, the token `claude setup-token` prints (runs on
+     your Claude plan), or `ANTHROPIC_API_KEY`, a key from the Anthropic Console (billed per use).
+     With neither, the widget sync still works and each port fails with that reason in the run summary.
 3. **Nothing in doorman-server.**
 4. Optional: a `no-port` label in both repositories, for changes that should stay on one side.
 
@@ -51,8 +53,8 @@ Until `DOORMAN_SYNC_APP_ID` is set, both workflows skip, so merging them changes
 ## Cost
 
 `sync-from-server.yml` runs eight times a day, about a minute each when nothing was merged (about 240 private
-Actions minutes a month). Change its `cron` line to look more or less often. Each port also uses Anthropic API
-credit for one Claude Code run, capped at 80 turns (`PORT_MAX_TURNS`).
+Actions minutes a month). Change its `cron` line to look more or less often. Each port also runs Claude Code once, on
+your Claude plan or API credit, capped at 80 turns (`PORT_MAX_TURNS`).
 
 ## Testing the scripts
 

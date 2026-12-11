@@ -75,5 +75,6 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RUNS_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           INPUT_PR: ${{ github.event.inputs.pr }}
         run: scripts/.github/sync/poll-server.sh "$RUNNER_TEMP/plugin" "$RUNNER_TEMP/server" "${INPUT_PR:-}"

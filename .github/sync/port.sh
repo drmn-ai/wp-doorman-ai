@@ -106,6 +106,15 @@ if [[ "$DRY_RUN" == 1 ]] && ! command -v claude >/dev/null; then
 	exit 0
 fi
 
+# Claude Code signs in with CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, on a Claude plan) or
+# ANTHROPIC_API_KEY (Anthropic Console, billed per use). An empty one is dropped so it can't shadow the other.
+[[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]] && unset CLAUDE_CODE_OAUTH_TOKEN
+[[ -z "${ANTHROPIC_API_KEY:-}" ]] && unset ANTHROPIC_API_KEY
+if [[ "$DRY_RUN" != 1 && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ]]; then
+	summary "#$number: not ported, because neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set."
+	exit 1
+fi
+
 # The App token stays out of Claude's environment. The run log stays in this private repository.
 (
 	cd "$target_dir"
