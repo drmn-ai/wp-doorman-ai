@@ -74,6 +74,12 @@ final class Plugin {
 	}
 
 	public function start(): void {
+		// WordPress checks for plugin updates from wp-admin, from WP-Cron, and from WP-CLI.
+		// Auto-updates run in cron, where is_admin() is false, so this cannot sit in the
+		// admin block below. It also stays registered while Open Concierge is still active.
+		if ( GithubUpdater::runsHere() ) {
+			( new GithubUpdater( plugin_basename( DOORMAN_AI_FILE ), DOORMAN_AI_VERSION ) )->register();
+		}
 		if ( Migration::legacyActive() ) {
 			// Open Concierge still answers on this site. Stand aside until it is deactivated.
 			add_action( 'admin_notices', array( Migration::class, 'notice' ) );
