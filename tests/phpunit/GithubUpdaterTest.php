@@ -193,11 +193,62 @@ final class GithubUpdaterTest extends TestCase {
 
 		$offer = $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
 
-		$this->assertIsArray( $offer );
-		$this->assertSame( '0.3.10', $offer['new_version'] );
+		$this->assertFalse( $offer );
 		$this->assertArrayNotHasKey( GithubUpdater::TRANSIENT, $cache->values );
 		$updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
 		$this->assertSame( 2, $http->calls );
+	}
+
+	public function testOverlappingRefreshesAndNumericGenerationsStayDistinct(): void {
+		$this->assertSame( '1', GithubUpdater::generationId( 1 ) );
+		$this->assertSame( GithubUpdater::generationId( 1 ), GithubUpdater::generationId( '1' ) );
+		$this->assertNotSame( GithubUpdater::freshGeneration(), GithubUpdater::freshGeneration() );
+
+		$store = new class() {
+			/** @var array<string,mixed> */
+			public array $values = array();
+			/** @var array<int,string> */
+			public array $writes = array();
+			public function get( string $key ): mixed {
+				if ( ! array_key_exists( $key, $this->values ) ) {
+					return null;
+				}
+				$value = $this->values[ $key ];
+				return is_int( $value ) ? (string) $value : $value;
+			}
+			/** @param mixed $value */
+			public function set( string $key, $value, int $ttl ): void {
+				unset( $ttl );
+				if ( GithubUpdater::GENERATION === $key ) {
+					$this->writes[] = (string) $value;
+				}
+				$this->values[ $key ] = $value;
+			}
+			public function delete( string $key ): void {
+				unset( $this->values[ $key ] );
+			}
+		};
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $store, static fn(): array => array( 'status' => 500, 'body' => '' ), 'https://example.com/' );
+		$updater->forget();
+		$updater->forget();
+		$this->assertCount( 2, $store->writes );
+		$this->assertNotSame( $store->writes[0], $store->writes[1] );
+
+		$store->values[ GithubUpdater::GENERATION ] = 1;
+		$store->values[ GithubUpdater::TRANSIENT ]  = array(
+			'hit'     => 1,
+			'gen'     => 1,
+			'release' => array(
+				'version'   => '0.3.10',
+				'package'   => 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v0.3.10/doorman-ai.zip',
+				'url'       => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.10',
+				'notes'     => '',
+				'published' => '2026-12-11T22:30:55Z',
+			),
+		);
+		$offer = $updater->onUpdate( false, array( 'Version' => '0.3.9' ), GithubUpdater::PLUGIN_FILE );
+		$this->assertIsArray( $offer );
+		$this->assertSame( '0.3.10', $offer['new_version'] );
 	}
 
 	public function testCronRegistersTheUpdaterAndAdminDoesNotOwnIt(): void {
@@ -269,7 +320,7 @@ final class GithubUpdaterTest extends TestCase {
 		$_SERVER['REQUEST_METHOD'] = 'get';
 		$updater->onUpdatesScreen();
 		$this->assertFalse( get_site_transient( GithubUpdater::TRANSIENT ) );
-		$this->assertSame( 123, get_site_transient( 'update_plugins' )->last_checked );
+		$this->assertFalse( get_site_transient( 'update_plugins' ) );
 	}
 
 	/** @return array<string,array{0:string}> */

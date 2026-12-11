@@ -18,11 +18,17 @@ final class GithubUpdaterCache {
 	/** @var array<string,int> */
 	public array $ttls = array();
 
+	/** @var array<int,string> */
+	public array $generation_writes = array();
+
 	public function get( string $key ) {
 		return array_key_exists( $key, $this->values ) ? $this->values[ $key ] : null;
 	}
 
 	public function set( string $key, $value, int $ttl ): void {
+		if ( GithubUpdater::GENERATION === $key ) {
+			$this->generation_writes[] = (string) $value;
+		}
 		$this->values[ $key ] = $value;
 		$this->ttls[ $key ]   = $ttl;
 	}
@@ -357,11 +363,57 @@ $race_cache          = new GithubUpdaterCache();
 $race_http           = new GithubUpdaterHttp();
 $race_http->responder = static function () use ( $race_box ): array {
 	$race_box->updater->forget();
+	$race_box->updater->forget();
 	return array( 'status' => 200, 'body' => github_updater_body() );
 };
 $race_box->updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $race_cache, $race_http, 'https://example.com/' );
 $race_offer        = $race_box->updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
-check( is_array( $race_offer ) && '0.3.10' === $race_offer['new_version'], 'a lookup interrupted by a refresh can still describe that release' );
+check( false === $race_offer, 'a superseded lookup is not published to WordPress' );
 check( ! isset( $race_cache->values[ GithubUpdater::TRANSIENT ] ), 'that lookup does not write the answer back after the refresh' );
+check( 2 === count( $race_cache->generation_writes ) && $race_cache->generation_writes[0] !== $race_cache->generation_writes[1], 'overlapping refreshes get different generations' );
 $race_box->updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
 check( 2 === $race_http->calls, 'the next check asks GitHub again after the interrupted lookup' );
+
+check( '1' === GithubUpdater::generationId( 1 ) && '1' === GithubUpdater::generationId( '1' ), 'an integer generation and its database string are the same' );
+$round = new class() {
+	/** @var array<string,mixed> */
+	public array $values = array();
+	public function get( string $key ) {
+		if ( ! array_key_exists( $key, $this->values ) ) {
+			return null;
+		}
+		$value = $this->values[ $key ];
+		return is_int( $value ) ? (string) $value : $value;
+	}
+	public function set( string $key, $value, int $ttl ): void {
+		unset( $ttl );
+		$this->values[ $key ] = $value;
+	}
+	public function delete( string $key ): void {
+		unset( $this->values[ $key ] );
+	}
+};
+$round->set( GithubUpdater::GENERATION, 1, 0 );
+$round->set(
+	GithubUpdater::TRANSIENT,
+	array(
+		'hit'     => 1,
+		'gen'     => 1,
+		'release' => array(
+			'version'   => '0.3.10',
+			'package'   => github_updater_zip(),
+			'url'       => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.10',
+			'notes'     => '',
+			'published' => '2026-12-11T22:30:55Z',
+		),
+	),
+	0
+);
+$round_calls = 0;
+$round_http  = static function () use ( &$round_calls ): array {
+	++$round_calls;
+	return array( 'status' => 500, 'body' => '' );
+};
+$round_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $round, $round_http, 'https://example.com/' );
+$round_offer   = $round_updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
+check( is_array( $round_offer ) && '0.3.10' === $round_offer['new_version'] && 0 === $round_calls, 'a numeric generation still matches after it comes back as a string' );

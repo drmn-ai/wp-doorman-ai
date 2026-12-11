@@ -165,9 +165,14 @@ final class GithubUpdater {
 		}
 		$admin = function_exists( 'is_admin' ) && is_admin();
 		$can   = function_exists( 'current_user_can' ) && current_user_can( 'update_plugins' );
-		// Our cache only. WordPress publishes update_plugins itself; rewriting that object can
-		// put an older copy back, including updates for other plugins.
-		$this->prepareForceCheck( $flag, $admin, $can, $method );
+		if ( ! $this->prepareForceCheck( $flag, $admin, $can, $method ) ) {
+			return;
+		}
+		// Drop the list instead of editing it. A recent last_checked would make wp_update_plugins()
+		// return before it asks us, and writing an older copy back can replace other plugins' offers.
+		if ( function_exists( 'delete_site_transient' ) ) {
+			delete_site_transient( 'update_plugins' );
+		}
 	}
 
 	/** Clears our cache when the Check again request is one we trust. */
@@ -475,7 +480,9 @@ final class GithubUpdater {
 	}
 
 	public function forget(): void {
-		$this->writeScalar( self::GENERATION, $this->generation() + 1, 30 * 86400 );
+		// A new token, not an increment. Two refreshes that overlap each write their own value,
+		// so the later one cannot land on the same generation the earlier one already published.
+		$this->writeScalar( self::GENERATION, self::freshGeneration(), 30 * 86400 );
 		if ( null !== $this->store ) {
 			$this->store->delete( self::TRANSIENT );
 			return;
@@ -508,7 +515,9 @@ final class GithubUpdater {
 	private function readRelease(): ?array {
 		$stored     = $this->cacheGet();
 		$generation = $this->generation();
-		$current    = ! is_array( $stored ) || ! array_key_exists( 'gen', $stored ) || $stored['gen'] === $generation;
+		$has_gen    = is_array( $stored ) && array_key_exists( 'gen', $stored );
+		$stored_gen = $has_gen ? self::generationId( $stored['gen'] ) : null;
+		$current    = ! $has_gen || ( null !== $stored_gen && $stored_gen === $generation );
 		if ( $current && is_array( $stored ) && ! empty( $stored['hit'] ) ) {
 			if ( ! isset( $stored['release'] ) || null === $stored['release'] ) {
 				return null;
@@ -525,10 +534,10 @@ final class GithubUpdater {
 			$release         = null;
 			$decision['ttl'] = self::FAILURE_TTL;
 		}
-		// A Check again or upgrade that landed during this lookup wins. A late write
-		// would put the answer we just discarded back for the next 6 hours.
+		// A Check again or upgrade that landed during this lookup wins. Returning the
+		// release would let this request publish an offer that refresh just discarded.
 		if ( $this->generation() !== $generation ) {
-			return is_array( $release ) ? $release : null;
+			return null;
 		}
 		$this->cacheSet(
 			array(
@@ -618,9 +627,26 @@ final class GithubUpdater {
 		}
 	}
 
-	private function generation(): int {
-		$value = $this->readScalar( self::GENERATION );
-		return is_int( $value ) ? $value : 0;
+	private function generation(): string {
+		return self::generationId( $this->readScalar( self::GENERATION ) ) ?? '';
+	}
+
+	/** A token, or a decimal generation. Integers and numeric strings are the same value. */
+	public static function generationId( mixed $value ): ?string {
+		if ( null === $value || '' === $value ) {
+			return '';
+		}
+		if ( is_int( $value ) || ( is_string( $value ) && preg_match( '/^[0-9]+$/', $value ) ) ) {
+			return (string) ( 0 + $value );
+		}
+		if ( is_string( $value ) && preg_match( '/^g[0-9a-f]{16}$/', $value ) ) {
+			return $value;
+		}
+		return null;
+	}
+
+	public static function freshGeneration(): string {
+		return 'g' . bin2hex( random_bytes( 8 ) );
 	}
 
 	private function readScalar( string $key ): mixed {
@@ -635,7 +661,7 @@ final class GithubUpdater {
 		return false === $value ? null : $value;
 	}
 
-	private function writeScalar( string $key, int $value, int $ttl ): void {
+	private function writeScalar( string $key, string $value, int $ttl ): void {
 		if ( null !== $this->store ) {
 			$this->store->set( $key, $value, $ttl );
 			return;

@@ -46,7 +46,7 @@ On activation the plugin creates its database tables and schedules a daily clean
 
 **Updating.** A copy installed before this updater cannot check GitHub Releases, so it will not show an update notice. Upload one zip that includes the updater: **Plugins → Add New Plugin → Upload Plugin**, then **Replace current with uploaded**. After that copy is installed, WordPress checks GitHub Releases for a newer `doorman-ai.zip` on its own. A new version appears on Plugins and on Dashboard → Updates. Update there with one click, or turn on **Enable auto-updates** for Doorman.ai. That uses WordPress's background updates, which run during WP-Cron, including when nobody is in the dashboard. Uploading a newer zip yourself still works, and WordPress keeps your settings, tables, and connected agents. The plugin repairs or updates its tables on its own after an update.
 
-**Coming from Open Concierge.** Doorman.ai is the new name of Open Concierge. Doorman.ai stays idle while Open Concierge is active. Deactivate Open Concierge, and Doorman.ai copies its settings and takes over its conversation log. Then check **Settings → Doorman.ai** and delete Open Concierge.
+**Coming from Open Concierge.** Doorman.ai is the new name of Open Concierge. The chat, voice, and personal-agent features stay idle while Open Concierge is active. The update check still runs, so a newer Doorman.ai can be offered from GitHub Releases. Deactivate Open Concierge, and Doorman.ai copies its settings and takes over its conversation log. Then check **Settings → Doorman.ai** and delete Open Concierge.
 
 ## 3. Add your API key
 
