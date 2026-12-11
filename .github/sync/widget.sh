@@ -32,6 +32,16 @@ to-plugin)
 	;;
 esac
 
+# A widget change from someone who hasn't signed CLA.md stays out of the Apache-licensed server, and the
+# widget sync copies whole files, so it waits while any such pull request is held.
+if [[ "$direction" == to-server ]]; then
+	held="$(CLA_REPO=$PLUGIN_REPO "$here/../cla/cla.sh" held-widget)"
+	if [[ -n "$held" ]]; then
+		summary "Widget files not synced: $(printf '#%s ' $held)changed them, and someone on it hasn't signed the contributor agreement (label cla-hold)."
+		exit 0
+	fi
+fi
+
 changed=()
 for file in "${WIDGET_FILES[@]}"; do
 	if ! cmp -s "$from_dir/$from_prefix/$file" "$to_dir/$to_prefix/$file"; then

@@ -131,6 +131,10 @@ Report a vulnerability through [GitHub private security advisories](https://gith
 
 The API key is an administrator setting. It is not exposed in the REST API. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Outside contributors sign the [Contributor License Agreement](CLA.md) once, by commenting on their first pull request, so their changes can also be ported to the Apache-licensed doorman-server.
+
 ## License
 
 Copyright (C) 2026 Arnaud Budkiewicz.

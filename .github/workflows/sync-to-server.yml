@@ -85,27 +85,44 @@ jobs:
             --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty' || true)"
           echo "pr=${pr}" >>"$GITHUB_OUTPUT"
 
+      # GPL code moves to the Apache-licensed server only when its authors signed CLA.md.
+      - name: Check the contributor agreement
+        id: cla
+        if: ${{ steps.what.outputs.pr != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ steps.what.outputs.pr }}
+        run: |
+          set -uo pipefail
+          status=0
+          CLA_REPO="$PLUGIN_REPO" scripts/.github/cla/cla.sh guard "$PR" || status=$?
+          if [[ "$status" == 3 ]]; then
+            echo "held=1" >>"$GITHUB_OUTPUT"
+          elif [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+
       - name: Sync widget files
-        if: ${{ steps.what.outputs.widget == '1' }}
+        if: ${{ steps.what.outputs.widget == '1' && steps.cla.outputs.held != '1' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: scripts/.github/sync/widget.sh to-server "$RUNNER_TEMP/plugin" "$RUNNER_TEMP/server"
 
       - name: Set up Node.js
-        if: ${{ steps.what.outputs.pr != '' }}
+        if: ${{ steps.what.outputs.pr != '' && steps.cla.outputs.held != '1' }}
         uses: actions/setup-node@v6
         with:
           node-version: "22"
 
       - name: Install doorman-server and Claude Code
-        if: ${{ steps.what.outputs.pr != '' }}
+        if: ${{ steps.what.outputs.pr != '' && steps.cla.outputs.held != '1' }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/server" && git reset -q --hard origin/main && npm ci --no-audit --no-fund
           npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION:-2.1.332}"
 
       - name: Port the merged pull request
-        if: ${{ steps.what.outputs.pr != '' }}
+        if: ${{ steps.what.outputs.pr != '' && steps.cla.outputs.held != '1' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

@@ -24,6 +24,12 @@ public) and writes to it through a GitHub App token. Claude's run logs stay in t
 - The widget sync does nothing when the files already match, so merging a sync pull request syncs nothing back.
 - A pull request from a `sync/` or `port/` branch is never ported. Neither is one labeled `no-port`, one that
   only changed widget, CI, docs or vendored files, or one whose `port/` branch already exists.
+- A pull request whose author or commit authors haven't signed the contributor agreement (`CLA.md`) isn't
+  ported to doorman-server, because GPL code can only move to the Apache-licensed server with its author's
+  permission. It's labeled `cla-hold` with a comment saying why, and while a held pull request touched the
+  widget files, the widget sync to the server waits too. The label comes off when the last person signs.
+  Ports from the server to here aren't checked: Apache 2.0 code can be used in this GPL plugin.
+  See `.github/cla/README.md`.
 - Claude Code runs without the GitHub token. It may read both checkouts, edit the target, and run the target's
   checks (`npm run typecheck` and `npm test` on the server; `php tests/run.php` and the widget tests here). It
   can't commit, push or reach GitHub; `port.sh` does that after its checks.
@@ -59,4 +65,4 @@ your Claude plan or API credit, capped at 80 turns (`PORT_MAX_TURNS`).
 ## Testing the scripts
 
 `.github/sync/test.sh <plugin-checkout> <doorman-server-checkout>` runs the scripts against local copies of
-both repositories with a stand-in for Claude Code, and opens nothing on GitHub.
+both repositories with stand-ins for Claude Code and `gh`, and opens nothing on GitHub.
