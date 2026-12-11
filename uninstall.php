@@ -37,6 +37,7 @@ if ( is_multisite() ) {
 }
 // User meta is shared by the whole network.
 delete_metadata( 'user', 0, 'doorman_ai_alert_dismissed', '', true );
-// Site transients are network-wide. The name matches GithubUpdater::TRANSIENT.
+// Site transients are network-wide. Leave a new generation in place so a lookup that
+// started with no generation cannot write the release cache back after this cleanup.
+set_site_transient( 'doorman_ai_github_release_gen', 'g' . bin2hex( random_bytes( 8 ) ), 30 * DAY_IN_SECONDS );
 delete_site_transient( 'doorman_ai_github_release' );
-delete_site_transient( 'doorman_ai_github_release_gen' );

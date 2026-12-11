@@ -168,11 +168,25 @@ final class GithubUpdater {
 		if ( ! $this->prepareForceCheck( $flag, $admin, $can, $method ) ) {
 			return;
 		}
-		// Drop the list instead of editing it. A recent last_checked would make wp_update_plugins()
-		// return before it asks us, and writing an older copy back can replace other plugins' offers.
-		if ( function_exists( 'delete_site_transient' ) ) {
-			delete_site_transient( 'update_plugins' );
+		// Age the timestamp only. Deleting the transient would drop every plugin's offers, and
+		// wp_update_plugins() keeps that empty list when WordPress.org does not answer.
+		$this->allowPluginCheck();
+	}
+
+	private function allowPluginCheck(): void {
+		if ( ! function_exists( 'get_site_transient' ) || ! function_exists( 'set_site_transient' ) ) {
+			return;
 		}
+		$current = get_site_transient( 'update_plugins' );
+		if ( ! is_object( $current ) || ! isset( $current->last_checked ) ) {
+			return;
+		}
+		// The updates screen skips a check from the last minute. Older than that already runs.
+		if ( ( time() - (int) $current->last_checked ) >= 60 ) {
+			return;
+		}
+		$current->last_checked = 0;
+		set_site_transient( 'update_plugins', $current );
 	}
 
 	/** Clears our cache when the Check again request is one we trust. */
@@ -536,7 +550,7 @@ final class GithubUpdater {
 		}
 		// A Check again or upgrade that landed during this lookup wins. Returning the
 		// release would let this request publish an offer that refresh just discarded.
-		if ( $this->generation() !== $generation ) {
+		if ( $this->generation( true ) !== $generation ) {
 			return null;
 		}
 		$this->cacheSet(
@@ -627,8 +641,9 @@ final class GithubUpdater {
 		}
 	}
 
-	private function generation(): string {
-		return self::generationId( $this->readScalar( self::GENERATION ) ) ?? '';
+	private function generation( bool $fresh = false ): string {
+		$value = $fresh ? $this->readScalarFresh( self::GENERATION ) : $this->readScalar( self::GENERATION );
+		return self::generationId( $value ) ?? '';
 	}
 
 	/** A token, or a decimal generation. Integers and numeric strings are the same value. */
@@ -659,6 +674,35 @@ final class GithubUpdater {
 		}
 		$value = get_site_transient( $key );
 		return false === $value ? null : $value;
+	}
+
+	/**
+	 * The second generation read has to see another request's refresh. get_site_transient()
+	 * keeps the first value for the rest of this request, so a lookup would miss the invalidation.
+	 */
+	private function readScalarFresh( string $key ): mixed {
+		if ( null !== $this->store ) {
+			if ( method_exists( $this->store, 'getFresh' ) ) {
+				$value = $this->store->getFresh( $key );
+				return false === $value ? null : $value;
+			}
+			return $this->readScalar( $key );
+		}
+		$this->bypassTransientCache( $key );
+		return $this->readScalar( $key );
+	}
+
+	private function bypassTransientCache( string $key ): void {
+		if ( ! function_exists( 'wp_cache_delete' ) ) {
+			return;
+		}
+		wp_cache_delete( $key, 'site-transient' );
+		foreach ( array( 'options', 'site-options' ) as $group ) {
+			wp_cache_delete( 'alloptions', $group );
+			wp_cache_delete( 'notoptions', $group );
+			wp_cache_delete( '_site_transient_' . $key, $group );
+			wp_cache_delete( '_site_transient_timeout_' . $key, $group );
+		}
 	}
 
 	private function writeScalar( string $key, string $value, int $ttl ): void {

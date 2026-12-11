@@ -128,8 +128,10 @@ $legacy_at     = strpos( $plugin_source, 'Migration::legacyActive()' );
 check( is_int( $updater_at ) && is_int( $admin_at ) && $updater_at < $admin_at, 'the updater is registered outside the is_admin block' );
 check( is_int( $updater_at ) && is_int( $legacy_at ) && $updater_at < $legacy_at, 'updates still register while the plugin is standing aside' );
 check( str_contains( $plugin_source, 'GithubUpdater::runsHere()' ), 'registration follows admin, cron, and WP-CLI' );
-check( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/uninstall.php' ), GithubUpdater::TRANSIENT ), 'deleting the plugin clears the release cache' );
-check( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/uninstall.php' ), GithubUpdater::GENERATION ), 'deleting the plugin clears the release generation' );
+$uninstall = (string) file_get_contents( dirname( __DIR__ ) . '/uninstall.php' );
+check( str_contains( $uninstall, GithubUpdater::TRANSIENT ), 'deleting the plugin clears the release cache' );
+check( str_contains( $uninstall, "set_site_transient( '" . GithubUpdater::GENERATION . "'" ), 'uninstall moves the generation so an in-flight lookup cannot refill the cache' );
+check( ! str_contains( $uninstall, "delete_site_transient( '" . GithubUpdater::GENERATION . "'" ), 'uninstall keeps the new generation in place' );
 check( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/src/WordPress/GithubUpdater.php' ), "'update_plugins_github.com'" ), 'the updater hooks update_plugins_github.com' );
 
 $args = GithubUpdater::requestArgs( '0.3.9', 'https://example.com/' );
@@ -373,6 +375,58 @@ check( ! isset( $race_cache->values[ GithubUpdater::TRANSIENT ] ), 'that lookup 
 check( 2 === count( $race_cache->generation_writes ) && $race_cache->generation_writes[0] !== $race_cache->generation_writes[1], 'overlapping refreshes get different generations' );
 $race_box->updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
 check( 2 === $race_http->calls, 'the next check asks GitHub again after the interrupted lookup' );
+
+$board = new class() {
+	/** @var array<string,mixed> */
+	public array $values = array();
+};
+$split = new class( $board ) {
+	public bool $frozen = false;
+	public mixed $cached = null;
+	public function __construct( private object $board ) {}
+	public function get( string $key ): mixed {
+		if ( $this->frozen && GithubUpdater::GENERATION === $key ) {
+			return $this->cached;
+		}
+		$value = $this->board->values[ $key ] ?? null;
+		if ( GithubUpdater::GENERATION === $key ) {
+			$this->cached = $value;
+			$this->frozen = true;
+		}
+		return $value;
+	}
+	public function getFresh( string $key ): mixed {
+		return $this->board->values[ $key ] ?? null;
+	}
+	public function set( string $key, $value, int $ttl ): void {
+		unset( $ttl );
+		$this->board->values[ $key ] = $value;
+	}
+	public function delete( string $key ): void {
+		unset( $this->board->values[ $key ] );
+	}
+};
+$other = new class( $board ) {
+	public function __construct( private object $board ) {}
+	public function get( string $key ): mixed {
+		return $this->board->values[ $key ] ?? null;
+	}
+	public function set( string $key, $value, int $ttl ): void {
+		unset( $ttl );
+		$this->board->values[ $key ] = $value;
+	}
+	public function delete( string $key ): void {
+		unset( $this->board->values[ $key ] );
+	}
+};
+$other_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $other, static fn(): ?array => null, 'https://example.com/' );
+$split_http    = static function () use ( $other_updater ): array {
+	$other_updater->forget();
+	return array( 'status' => 200, 'body' => github_updater_body() );
+};
+$split_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $split, $split_http, 'https://example.com/' );
+check( false === $split_updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'a second request\'s refresh is visible before this lookup returns an offer' );
+check( ! isset( $board->values[ GithubUpdater::TRANSIENT ] ), 'the stale lookup does not refill the release cache' );
 
 check( '1' === GithubUpdater::generationId( 1 ) && '1' === GithubUpdater::generationId( '1' ), 'an integer generation and its database string are the same' );
 $round = new class() {

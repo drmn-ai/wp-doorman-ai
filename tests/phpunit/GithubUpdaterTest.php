@@ -304,23 +304,28 @@ final class GithubUpdaterTest extends TestCase {
 
 	public function testUpdatesScreenClearsCacheOnlyForACleanCheckAgain(): void {
 		set_site_transient( GithubUpdater::TRANSIENT, array( 'hit' => 1, 'release' => null ), 900 );
-		$plugins = new \stdClass();
-		$plugins->last_checked = 123;
+		$plugins               = new \stdClass();
+		$plugins->last_checked = time();
+		$plugins->response     = array( 'other/plugin.php' => 'keep-me' );
 		set_site_transient( 'update_plugins', $plugins );
 		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+		$seen    = $plugins->last_checked;
 
 		$_GET['force-check'] = array( '1' );
 		$GLOBALS['doorman_test_is_admin'] = true;
 		$GLOBALS['doorman_test_caps']['update_plugins'] = true;
 		$updater->onUpdatesScreen();
 		$this->assertNotFalse( get_site_transient( GithubUpdater::TRANSIENT ) );
-		$this->assertSame( 123, get_site_transient( 'update_plugins' )->last_checked );
+		$this->assertSame( $seen, get_site_transient( 'update_plugins' )->last_checked );
+		$this->assertSame( 'keep-me', get_site_transient( 'update_plugins' )->response['other/plugin.php'] );
 
 		$_GET['force-check'] = '1';
 		$_SERVER['REQUEST_METHOD'] = 'get';
 		$updater->onUpdatesScreen();
 		$this->assertFalse( get_site_transient( GithubUpdater::TRANSIENT ) );
-		$this->assertFalse( get_site_transient( 'update_plugins' ) );
+		$left = get_site_transient( 'update_plugins' );
+		$this->assertSame( 0, $left->last_checked );
+		$this->assertSame( 'keep-me', $left->response['other/plugin.php'] );
 	}
 
 	/** @return array<string,array{0:string}> */
