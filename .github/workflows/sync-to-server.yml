@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: Get the sync app's token
         id: app
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.DOORMAN_SYNC_APP_ID }}
           private-key: ${{ secrets.DOORMAN_SYNC_APP_PRIVATE_KEY }}
@@ -92,7 +92,7 @@ jobs:
 
       - name: Set up Node.js
         if: ${{ steps.what.outputs.pr != '' }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "22"
 
