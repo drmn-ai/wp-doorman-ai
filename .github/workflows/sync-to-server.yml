@@ -45,7 +45,8 @@ jobs:
         id: app
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.DOORMAN_SYNC_APP_ID }}
+          # The App ID works here too; the action reads it like a client ID.
+          client-id: ${{ vars.DOORMAN_SYNC_APP_ID }}
           private-key: ${{ secrets.DOORMAN_SYNC_APP_PRIVATE_KEY }}
           owner: drmn-ai
           repositories: wp-doorman-ai,doorman-server
@@ -78,7 +79,7 @@ jobs:
             exit 0
           fi
           # Sync the widget only when this push changed it, so a newer widget on the server isn't overwritten.
-          widget="$(jq '[.commits[]? | (.added + .modified)[]] | any(. == "assets/widget.js" or . == "assets/mic-worklet.js")' "$GITHUB_EVENT_PATH")"
+          widget="$(jq '[.commits[]? | ((.added // []) + (.modified // []))[]] | any(. == "assets/widget.js" or . == "assets/mic-worklet.js")' "$GITHUB_EVENT_PATH" || echo false)"
           echo "widget=$([[ "$widget" == true ]] && echo 1 || echo 0)" >>"$GITHUB_OUTPUT"
           pr="$(gh api "repos/${PLUGIN_REPO}/commits/${GITHUB_SHA}/pulls" \
             --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty' || true)"
