@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.8
+Stable tag: 0.3.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -61,6 +61,12 @@ Doorman.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name. Deepgram voice uses DOORMAN_AI_DEEPGRAM_API_KEY, which is separate from the chat key.
 
 == Changelog ==
+
+= 0.3.9 =
+* Settings → Doorman.ai is now four tabs in one form: Assistant & Widget, Chat & Voice, Requests & Agents, and Alerts & Limits. Switching tabs and saving keeps every field. The open tab stays in the page address. Without JavaScript, every section stays visible and still saves.
+* Chat provider is xAI (Grok), OpenAI, or a custom OpenAI-compatible address. Choosing xAI or OpenAI fills in that provider's address and default model (grok-4.7 at https://api.x.ai/v1, gpt-5.5 at https://api.openai.com/v1), including when JavaScript is off. Custom keeps an address and model you type.
+* Model and voice fields are dropdowns of documented choices, each with Custom… for a value that is not in the list. A saved id that is not listed is kept. xAI voice offers eve, ara, rex, sal, and leo. Deepgram lists its speech models, think models, Aura and Flux voices, and region.
+* The install zip leaves out Composer and PHPUnit files, vendor/, and the PHPUnit cache.
 
 = 0.3.8 =
 * Voice can use Deepgram's Voice Agent API as well as xAI. Choose it under Settings → Doorman.ai → Voice provider. xAI stays the default, so existing voice setups keep working.

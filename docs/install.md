@@ -9,7 +9,7 @@ Doorman.ai puts a concierge desk on a WordPress site. Once installed, it gives y
 
 This guide covers the basic installation. If your site runs WooCommerce, read [WooCommerce order lookup](woocommerce.md) next.
 
-This guide describes version 0.3.8.
+This guide describes version 0.3.9.
 
 ## Before you start
 
