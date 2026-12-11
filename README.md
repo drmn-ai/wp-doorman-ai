@@ -29,7 +29,7 @@ Doorman.ai is distributed as a GitHub Release, not from WordPress.org.
 
 The zip contains a single folder, `doorman-ai/`. Do not rename it: WordPress uses that folder name to recognize the plugin on later updates.
 
-Once the plugin is installed, WordPress checks [GitHub Releases](https://github.com/drmn-ai/wp-doorman-ai/releases) for a newer `doorman-ai.zip`. A new version shows the usual notice on the Plugins screen and on Dashboard → Updates, and updates with one click. **Enable auto-updates** on the Plugins screen uses WordPress's own updater. That check also runs during WP-Cron, so an automatic update can install when nobody is in wp-admin. Uploading a newer zip yourself still works: choose **Replace current with uploaded**. Settings and data are kept.
+A copy from before this updater cannot see those releases. Upload one zip that includes the updater and choose **Replace current with uploaded**. After that, WordPress checks [GitHub Releases](https://github.com/drmn-ai/wp-doorman-ai/releases) for a newer `doorman-ai.zip`. A new version shows the usual notice on the Plugins screen and on Dashboard → Updates, and updates with one click. **Enable auto-updates** on the Plugins screen uses WordPress's own updater. That check also runs during WP-Cron, so an automatic update can install when nobody is in wp-admin. Uploading a newer zip yourself still works. Settings and data are kept.
 
 WordPress then opens **Settings → Doorman.ai**. The **Settings** link on the Plugins screen goes to the same page.
 

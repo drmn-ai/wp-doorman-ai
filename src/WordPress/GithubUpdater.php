@@ -27,6 +27,7 @@ final class GithubUpdater {
 	public const SLUG        = 'doorman-ai';
 	public const PLUGIN_FILE = 'doorman-ai/doorman-ai.php';
 	public const TRANSIENT   = 'doorman_ai_github_release';
+	public const GENERATION = 'doorman_ai_github_release_gen';
 
 	/** How long a usable answer from GitHub is kept. WordPress checks about twice a day. */
 	public const SUCCESS_TTL = 6 * 3600;
@@ -100,7 +101,9 @@ final class GithubUpdater {
 			}
 			$installed = $this->installedVersion( $plugin_data );
 			$release   = $this->currentRelease();
-			if ( null === $release || '' === $installed || ! self::isNewer( $release['version'], $installed ) ) {
+			// WordPress files a greater version under response and anything else under no_update.
+			// no_update is what shows Enable auto-updates while this copy is already current.
+			if ( null === $release || '' === $installed ) {
 				return $update;
 			}
 			return self::updatePayload( $release, $this->pluginFile );
@@ -162,10 +165,9 @@ final class GithubUpdater {
 		}
 		$admin = function_exists( 'is_admin' ) && is_admin();
 		$can   = function_exists( 'current_user_can' ) && current_user_can( 'update_plugins' );
-		if ( ! $this->prepareForceCheck( $flag, $admin, $can, $method ) ) {
-			return;
-		}
-		$this->expirePluginCheck();
+		// Our cache only. WordPress publishes update_plugins itself; rewriting that object can
+		// put an older copy back, including updates for other plugins.
+		$this->prepareForceCheck( $flag, $admin, $can, $method );
 	}
 
 	/** Clears our cache when the Check again request is one we trust. */
@@ -473,6 +475,7 @@ final class GithubUpdater {
 	}
 
 	public function forget(): void {
+		$this->writeScalar( self::GENERATION, $this->generation() + 1, 30 * 86400 );
 		if ( null !== $this->store ) {
 			$this->store->delete( self::TRANSIENT );
 			return;
@@ -503,8 +506,10 @@ final class GithubUpdater {
 
 	/** @return array<string,string>|null */
 	private function readRelease(): ?array {
-		$stored = $this->cacheGet();
-		if ( is_array( $stored ) && ! empty( $stored['hit'] ) ) {
+		$stored     = $this->cacheGet();
+		$generation = $this->generation();
+		$current    = ! is_array( $stored ) || ! array_key_exists( 'gen', $stored ) || $stored['gen'] === $generation;
+		if ( $current && is_array( $stored ) && ! empty( $stored['hit'] ) ) {
 			if ( ! isset( $stored['release'] ) || null === $stored['release'] ) {
 				return null;
 			}
@@ -520,9 +525,15 @@ final class GithubUpdater {
 			$release         = null;
 			$decision['ttl'] = self::FAILURE_TTL;
 		}
+		// A Check again or upgrade that landed during this lookup wins. A late write
+		// would put the answer we just discarded back for the next 6 hours.
+		if ( $this->generation() !== $generation ) {
+			return is_array( $release ) ? $release : null;
+		}
 		$this->cacheSet(
 			array(
 				'hit'     => 1,
+				'gen'     => $generation,
 				'release' => $release,
 			),
 			(int) $decision['ttl']
@@ -607,17 +618,31 @@ final class GithubUpdater {
 		}
 	}
 
-	/** Asks WordPress to run its plugin check on this load instead of reusing the last minute. */
-	private function expirePluginCheck(): void {
-		if ( ! function_exists( 'get_site_transient' ) || ! function_exists( 'set_site_transient' ) ) {
+	private function generation(): int {
+		$value = $this->readScalar( self::GENERATION );
+		return is_int( $value ) ? $value : 0;
+	}
+
+	private function readScalar( string $key ): mixed {
+		if ( null !== $this->store ) {
+			$value = $this->store->get( $key );
+			return false === $value ? null : $value;
+		}
+		if ( ! function_exists( 'get_site_transient' ) ) {
+			return null;
+		}
+		$value = get_site_transient( $key );
+		return false === $value ? null : $value;
+	}
+
+	private function writeScalar( string $key, int $value, int $ttl ): void {
+		if ( null !== $this->store ) {
+			$this->store->set( $key, $value, $ttl );
 			return;
 		}
-		$current = get_site_transient( 'update_plugins' );
-		if ( ! is_object( $current ) ) {
-			return;
+		if ( function_exists( 'set_site_transient' ) ) {
+			set_site_transient( $key, $value, $ttl );
 		}
-		$current->last_checked = 0;
-		set_site_transient( 'update_plugins', $current );
 	}
 
 	private static function clip( string $text ): string {

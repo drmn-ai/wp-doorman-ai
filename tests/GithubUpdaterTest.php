@@ -123,6 +123,7 @@ check( is_int( $updater_at ) && is_int( $admin_at ) && $updater_at < $admin_at, 
 check( is_int( $updater_at ) && is_int( $legacy_at ) && $updater_at < $legacy_at, 'updates still register while the plugin is standing aside' );
 check( str_contains( $plugin_source, 'GithubUpdater::runsHere()' ), 'registration follows admin, cron, and WP-CLI' );
 check( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/uninstall.php' ), GithubUpdater::TRANSIENT ), 'deleting the plugin clears the release cache' );
+check( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/uninstall.php' ), GithubUpdater::GENERATION ), 'deleting the plugin clears the release generation' );
 check( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/src/WordPress/GithubUpdater.php' ), "'update_plugins_github.com'" ), 'the updater hooks update_plugins_github.com' );
 
 $args = GithubUpdater::requestArgs( '0.3.9', 'https://example.com/' );
@@ -218,11 +219,15 @@ $left    = $updater->onUpdate( $foreign, array( 'Version' => '1.0' ), 'hello-dol
 check( $foreign === $left && 1 === $http->calls, 'another plugin hosted on github.com is left untouched' );
 
 [ $current, $current_cache, $current_http ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body( array( 'tag_name' => 'v0.3.9', 'html_url' => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.9' ) ) ) );
-check( false === $current->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'the installed version is not offered again' );
+$same = $current->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
+check( is_array( $same ) && '0.3.9' === $same['new_version'] && isset( $same['package'] ), 'the current release is reported so WordPress can show auto-updates' );
+check( is_array( $same ) && ! GithubUpdater::isNewer( $same['new_version'], '0.3.9' ), 'the current release is not a newer version' );
+unset( $current_http );
 check( GithubUpdater::SUCCESS_TTL === ( $current_cache->ttls[ GithubUpdater::TRANSIENT ] ?? 0 ), 'being up to date is still a successful check' );
 
 [ $older ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body( array( 'tag_name' => 'v0.3.8' ) ) ) );
-check( false === $older->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'an older tag is not an update' );
+$behind = $older->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
+check( is_array( $behind ) && '0.3.8' === $behind['new_version'] && ! GithubUpdater::isNewer( '0.3.8', '0.3.9' ), 'an older tag is reported and is not an update' );
 
 [ $no_zip, $no_zip_cache ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body( array( 'assets' => array() ) ) ) );
 check( false === $no_zip->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'no zip means no update' );
@@ -346,3 +351,17 @@ $poison_http = new GithubUpdaterHttp();
 $poisoned    = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $poison, $poison_http, 'https://example.com/' );
 check( false === $poisoned->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'a cached package on another host is not installed' );
 check( ! isset( $poison->values[ GithubUpdater::TRANSIENT ] ) && 0 === $poison_http->calls, 'a poisoned cache entry is dropped without a download' );
+
+$race_box            = new stdClass();
+$race_cache          = new GithubUpdaterCache();
+$race_http           = new GithubUpdaterHttp();
+$race_http->responder = static function () use ( $race_box ): array {
+	$race_box->updater->forget();
+	return array( 'status' => 200, 'body' => github_updater_body() );
+};
+$race_box->updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $race_cache, $race_http, 'https://example.com/' );
+$race_offer        = $race_box->updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
+check( is_array( $race_offer ) && '0.3.10' === $race_offer['new_version'], 'a lookup interrupted by a refresh can still describe that release' );
+check( ! isset( $race_cache->values[ GithubUpdater::TRANSIENT ] ), 'that lookup does not write the answer back after the refresh' );
+$race_box->updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
+check( 2 === $race_http->calls, 'the next check asks GitHub again after the interrupted lookup' );

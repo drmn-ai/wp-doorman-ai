@@ -48,13 +48,19 @@ final class GithubUpdaterTest extends TestCase {
 		$this->assertSame( '0.3.10', GithubUpdater::versionFromTag( 'v0.3.10' ) );
 	}
 
-	public function testInstalledVersionAndOlderTagAreNotUpdates(): void {
+	public function testCurrentAndOlderReleasesStayAvailableForAutoUpdates(): void {
 		[ $current ] = $this->pair( fn(): array => array( 'status' => 200, 'body' => $this->body( array( 'tag_name' => 'v0.3.9' ) ) ) );
-		$this->assertFalse( $current->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE ) );
+		$same = $current->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
+		$this->assertIsArray( $same );
+		$this->assertSame( '0.3.9', $same['new_version'] );
+		$this->assertArrayHasKey( 'package', $same );
+		$this->assertFalse( GithubUpdater::isNewer( $same['new_version'], '0.3.9' ) );
 
 		[ $older ] = $this->pair( fn(): array => array( 'status' => 200, 'body' => $this->body( array( 'tag_name' => 'v0.3.8' ) ) ) );
-		$this->assertFalse( $older->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE ) );
-		$this->assertFalse( GithubUpdater::isNewer( '0.3.9', '0.3.9' ) );
+		$behind = $older->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
+		$this->assertIsArray( $behind );
+		$this->assertSame( '0.3.8', $behind['new_version'] );
+		$this->assertFalse( GithubUpdater::isNewer( '0.3.8', '0.3.9' ) );
 	}
 
 	public function testOtherGithubPluginIsIgnored(): void {
@@ -175,6 +181,25 @@ final class GithubUpdaterTest extends TestCase {
 		$this->assertSame( 2, $forced_http->calls );
 	}
 
+	public function testRefreshDuringLookupDoesNotRestoreTheCache(): void {
+		$box = new \stdClass();
+		[ $updater, $cache, $http ] = $this->pair(
+			function () use ( $box ): array {
+				$box->updater->forget();
+				return array( 'status' => 200, 'body' => $this->body() );
+			}
+		);
+		$box->updater = $updater;
+
+		$offer = $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
+
+		$this->assertIsArray( $offer );
+		$this->assertSame( '0.3.10', $offer['new_version'] );
+		$this->assertArrayNotHasKey( GithubUpdater::TRANSIENT, $cache->values );
+		$updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
+		$this->assertSame( 2, $http->calls );
+	}
+
 	public function testCronRegistersTheUpdaterAndAdminDoesNotOwnIt(): void {
 		$this->assertTrue( GithubUpdater::runsInContext( false, true, false ) );
 		$this->assertFalse( GithubUpdater::runsInContext( false, false, false ) );
@@ -244,7 +269,7 @@ final class GithubUpdaterTest extends TestCase {
 		$_SERVER['REQUEST_METHOD'] = 'get';
 		$updater->onUpdatesScreen();
 		$this->assertFalse( get_site_transient( GithubUpdater::TRANSIENT ) );
-		$this->assertSame( 0, get_site_transient( 'update_plugins' )->last_checked );
+		$this->assertSame( 123, get_site_transient( 'update_plugins' )->last_checked );
 	}
 
 	/** @return array<string,array{0:string}> */

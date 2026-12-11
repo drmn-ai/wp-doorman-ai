@@ -39,3 +39,4 @@ if ( is_multisite() ) {
 delete_metadata( 'user', 0, 'doorman_ai_alert_dismissed', '', true );
 // Site transients are network-wide. The name matches GithubUpdater::TRANSIENT.
 delete_site_transient( 'doorman_ai_github_release' );
+delete_site_transient( 'doorman_ai_github_release_gen' );
