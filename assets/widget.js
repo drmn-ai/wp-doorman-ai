@@ -353,11 +353,14 @@ form svg { width: 18px; height: 18px; }
 				return;
 			}
 			button.disabled = true;
-			const fallback = typeof action.url === 'string' && /^https?:\/\//i.test( action.url ) ? action.url : '';
+			const headers = { 'Content-Type': 'application/json' };
+			if ( cfg.nonce ) {
+				headers[ 'X-WP-Nonce' ] = cfg.nonce;
+			}
 			try {
 				const res = await fetch( cfg.rest + 'cart/add', {
 					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
+					headers: headers,
 					body: JSON.stringify( body ),
 				} );
 				const data = await res.json().catch( () => ( {} ) );
@@ -365,17 +368,16 @@ form svg { width: 18px; height: 18px; }
 					this.add( 'note', data.message || t.added );
 					return;
 				}
-				if ( fallback ) {
-					window.location.assign( fallback );
+				// A refused add, including the rate limit, stays in the chat. The link is used only when
+				// the cart code did not run: an expired nonce, or the server saying the cart API is down.
+				const link = httpUrl( data.url ) || ( data.code === 'rest_cookie_invalid_nonce' ? httpUrl( action.url ) : '' );
+				if ( link ) {
+					window.location.assign( link );
 					return;
 				}
 				button.disabled = false;
 				this.add( 'note', data.message || t.error );
 			} catch ( err ) {
-				if ( fallback ) {
-					window.location.assign( fallback );
-					return;
-				}
 				button.disabled = false;
 				this.add( 'note', t.error );
 			}
@@ -507,6 +509,10 @@ form svg { width: 18px; height: 18px; }
 	/**
 	 * The body for POST /cart/add. Null when the ids or quantity are not a real add-to-cart.
 	 */
+	function httpUrl( url ) {
+		return typeof url === 'string' && /^https?:\/\//i.test( url ) ? url : '';
+	}
+
 	function cartPayload( action ) {
 		const product = parseInt( action && action.product_id, 10 );
 		const variation = parseInt( action && action.variation_id, 10 );

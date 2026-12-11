@@ -74,14 +74,18 @@ final class ChatBrain implements Brain {
 				$extra['tools'] = $apiTools;
 			}
 			$response = $this->http->postJson( $url, $headers, $body + $extra );
-			if ( null !== $response && 400 === $response['status'] && $apiTools ) {
-				// A provider that doesn't take tools refuses the request; ask again without them.
-				$apiTools = array();
-				$response = $this->http->postJson( $url, $headers, $body + $limits );
-			}
 			if ( $limits && null !== $response && 400 === $response['status'] ) {
-				// A provider or model that doesn't take the length cap refuses the request; ask once more without it.
+				// The length cap may be what was refused. Ask again without it, and keep tools if they were sent.
 				$limits   = array();
+				$retry    = $body;
+				if ( $apiTools ) {
+					$retry['tools'] = $apiTools;
+				}
+				$response = $this->http->postJson( $url, $headers, $retry );
+			}
+			if ( null !== $response && 400 === $response['status'] && $apiTools ) {
+				// A provider that doesn't take tools refuses the request; ask once more without them.
+				$apiTools = array();
 				$response = $this->http->postJson( $url, $headers, $body );
 			}
 			if ( null === $response || 200 !== $response['status'] ) {

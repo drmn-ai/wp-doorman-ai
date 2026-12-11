@@ -448,13 +448,15 @@ final class LeadCapture extends PluginCapability {
 		if ( ! is_array( $payload ) ) {
 			return;
 		}
-		// wp_safe_remote_post refuses private and loopback addresses.
+		// No redirects: a 307 from the https address to a public http address would resend the body.
+		// wp_safe_remote_post also refuses private and loopback addresses.
 		wp_safe_remote_post(
 			$url,
 			array(
-				'timeout' => 8,
-				'headers' => array( 'Content-Type' => 'application/json' ),
-				'body'    => wp_json_encode( $payload ),
+				'timeout'     => 8,
+				'redirection' => 0,
+				'headers'     => array( 'Content-Type' => 'application/json' ),
+				'body'        => wp_json_encode( $payload ),
 			)
 		);
 	}

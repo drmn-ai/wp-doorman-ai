@@ -123,7 +123,7 @@ check( null === ShopCatalog::addToCartAction( $simple, 0, 1, 'javascript:alert(1
 
 $variable = ShopCatalog::addToCartAction( $shirt, 11, 2, 'https://shop.example' );
 check( is_array( $variable ) && 11 === $variable['variation_id'] && 2 === $variable['quantity'], 'an in-stock variation gets an action' );
-check( str_contains( (string) $variable['url'], 'add-to-cart=10' ) && str_contains( (string) $variable['url'], 'variation_id=11' ) && str_contains( (string) $variable['url'], 'attribute_pa_size=Large' ), 'the url names the parent, the variation, and its attributes' );
+check( str_contains( (string) $variable['url'], 'add-to-cart=10' ) && str_contains( (string) $variable['url'], 'variation_id=11' ) && str_contains( (string) $variable['url'], 'attribute_pa_size=Large' ) && str_contains( (string) $variable['url'], 'quantity=2' ), 'the url names the parent, the variation, its attributes, and the quantity' );
 check( null === ShopCatalog::addToCartAction( $shirt, 12, 1, 'https://shop.example' ), 'an out-of-stock variation is refused' );
 check( null === ShopCatalog::addToCartAction( $shirt, 99, 1, 'https://shop.example' ), 'a variation that is not on the product is refused' );
 check( null === ShopCatalog::addToCartAction( $shirt, 0, 1, 'https://shop.example' ), 'a variable product without a variation is refused' );

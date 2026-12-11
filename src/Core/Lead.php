@@ -99,13 +99,16 @@ final class Lead {
 		return 1 === preg_match( '/^[^\s@]+@[^\s@]+\.[^\s@]+$/', $email );
 	}
 
-	/** An http(s) address, or empty when it is not one. javascript: and other schemes are dropped. */
+	/**
+	 * Scheme, host, and path of an http(s) address. The query and fragment are dropped: an order
+	 * confirmation page puts the order key in the query, and that must not be stored or emailed.
+	 */
 	public static function page( string $url ): string {
 		$url = trim( $url );
 		if ( ! preg_match( '#^https?://#i', $url ) ) {
 			return '';
 		}
-		$url = str_replace( array( "\r", "\n", "\0" ), '', $url );
+		$url   = str_replace( array( "\r", "\n", "\0" ), '', $url );
 		$parts = parse_url( $url );
 		if ( ! is_array( $parts ) || empty( $parts['host'] ) || ! is_string( $parts['host'] ) ) {
 			return '';
@@ -113,7 +116,16 @@ final class Lead {
 		if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
 			return '';
 		}
-		return mb_substr( $url, 0, self::PAGE_MAX );
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+			return '';
+		}
+		$path = isset( $parts['path'] ) && is_string( $parts['path'] ) && '' !== $parts['path'] ? $parts['path'] : '/';
+		$clean = $scheme . '://' . $parts['host'];
+		if ( isset( $parts['port'] ) && is_numeric( $parts['port'] ) ) {
+			$clean .= ':' . (int) $parts['port'];
+		}
+		return mb_substr( $clean . $path, 0, self::PAGE_MAX );
 	}
 
 	/**

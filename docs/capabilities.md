@@ -24,102 +24,97 @@ Add the hook from the add-on's main file. WordPress loads every active plugin be
  * Plugin Name: Hours for Doorman.ai
  */
 
+// The class is created inside the hook. Declaring it here would fatal if this add-on
+// loads before Doorman.ai, or while Doorman.ai is inactive.
 add_action( 'doorman_ai_register_capabilities', function ( $registry ) {
-	$registry->register( new Hours_For_Doorman() );
-} );
+	$registry->register( new class( \DoormanAi\WordPress\Plugin::instance() ) extends \DoormanAi\WordPress\Capabilities\PluginCapability {
 
-class Hours_For_Doorman extends \DoormanAi\Core\AbstractCapability {
-
-	public function id(): string {
-		return 'shop-hours'; // a letter, then letters, digits, or hyphens
-	}
-
-	public function title(): string {
-		return 'Opening hours';
-	}
-
-	public function description(): string {
-		return 'Tells the assistant when the shop is open.';
-	}
-
-	public function meta(): array {
-		return array(
-			'source' => 'addon', // bundled, or addon
-			'tier'   => 'pro',   // core, pro, or any short label
-		);
-	}
-
-	public function available(): bool {
-		return true; // return false when a dependency, such as another plugin, is missing
-	}
-
-	public function requirement(): string {
-		return ''; // shown when available() is false
-	}
-
-	public function defaultEnabled(): bool {
-		return true;
-	}
-
-	public function prompt( array $context ): array {
-		// Stable for a channel. Nothing from the current question: this text is cached with the instructions.
-		if ( 'web' !== ( $context['channel'] ?? 'web' ) ) {
-			return array();
+		public function id(): string {
+			return 'shop-hours'; // a letter, then letters, digits, or hyphens
 		}
-		return array( 'The shop is open 9:00 to 17:00 on weekdays. Say so when someone asks about hours.' );
-	}
 
-	public function tools( array $context ): array {
-		return array(
-			array(
-				'name'        => 'shop_hours',
-				'description' => 'Returns the shop opening hours.',
-				'parameters'  => array(
-					'type'       => 'object',
-					'properties' => array(),
+		public function title(): string {
+			return 'Opening hours';
+		}
+
+		public function description(): string {
+			return 'Tells the assistant when the shop is open.';
+		}
+
+		public function meta(): array {
+			return array(
+				'source' => 'addon', // bundled, or addon
+				'tier'   => 'pro',   // core, pro, or any short label
+			);
+		}
+
+		public function available(): bool {
+			return true; // return false when a dependency, such as another plugin, is missing
+		}
+
+		public function requirement(): string {
+			return ''; // shown when available() is false
+		}
+
+		public function prompt( array $context ): array {
+			// Stable for a channel. Nothing from the current question: this text is cached with the instructions.
+			if ( 'web' !== ( $context['channel'] ?? 'web' ) ) {
+				return array();
+			}
+			return array( 'The shop is open 9:00 to 17:00 on weekdays. Say so when someone asks about hours.' );
+		}
+
+		public function tools( array $context ): array {
+			return array(
+				array(
+					'name'        => 'shop_hours',
+					'description' => 'Returns the shop opening hours.',
+					'parameters'  => array(
+						'type'       => 'object',
+						'properties' => array(),
+					),
+					'channels'    => array( 'web', 'voice', 'agent' ),
+					'handle'      => array( $this, 'hours' ),
 				),
-				'channels'    => array( 'web', 'voice', 'agent' ),
-				'handle'      => array( $this, 'hours' ),
-			),
-		);
-	}
+			);
+		}
 
-	public function hours( array $args, array $context ): array {
-		return array( 'message' => 'Open 9:00 to 17:00 on weekdays.' );
-	}
+		public function hours( array $args, array $context ): array {
+			return array( 'message' => 'Open 9:00 to 17:00 on weekdays.' );
+		}
 
-	public function discovery(): array {
-		return array(
-			'title'       => 'Opening hours',
-			'description' => 'The assistant can say when the shop is open.',
-			'source'      => 'addon',
-			'tier'        => 'pro',
-		);
-	}
+		public function discovery(): array {
+			return array(
+				'title'       => 'Opening hours',
+				'description' => 'The assistant can say when the shop is open.',
+				'source'      => 'addon',
+				'tier'        => 'pro',
+			);
+		}
 
-	public function fields(): array {
-		return array(
-			array(
-				'key'   => 'note',
-				'type'  => 'text', // text, email, url, number, or textarea
-				'label' => 'Note',
-				'help'  => 'Optional. Shown under the capability on the settings page.',
-			),
-		);
-	}
+		public function fields(): array {
+			return array(
+				array(
+					'key'   => 'note',
+					'type'  => 'text', // text, email, url, number, or textarea
+					'label' => 'Note',
+					'help'  => 'Optional. Shown under the capability on the settings page.',
+				),
+			);
+		}
 
-	public function sanitize( array $input, array $old ): array {
-		return array(
-			'enabled' => empty( $input['enabled'] ) ? 0 : 1,
-			'note'    => sanitize_text_field( (string) ( $input['note'] ?? '' ) ),
-		);
-	}
-}
+		public function sanitize( array $input, array $old ): array {
+			$out         = parent::sanitize( $input, $old ); // keeps the saved on/off toggle
+			$out['note'] = sanitize_text_field( (string) ( $input['note'] ?? '' ) );
+			return $out;
+		}
+	} );
+} );
 ```
 
 `register()` returns false when the id is invalid or already taken. The first registration wins, so an add-on cannot replace a bundled capability by reusing its id.
 
-`AbstractCapability` implements the interface with empty defaults. The interface is `DoormanAi\Core\Capability`. Override only what the capability uses.
+`PluginCapability` reads the saved toggle, so turning the capability off on the settings page actually turns it off. `AbstractCapability` is the same interface with empty defaults, for code that is not running inside WordPress. The interface is `DoormanAi\Core\Capability`. Override only what the capability uses.
 
 | Method | When it is used |
 |---|---|
@@ -141,7 +136,7 @@ The website chat can end a confirmed reply with:
 [[lead: {"name":"Ada","email":"ada@example.com","summary":"A quote for two shirts"}]]
 ```
 
-Voice uses the `capture_lead` tool instead, so the assistant never reads the brackets aloud. The page URL is taken from the widget. A lead is stored in `{prefix}doormanai_leads`, emailed to the address in the capability settings or to the admin email, and listed under **Recent leads** with delete and CSV export.
+Voice uses the `capture_lead` tool instead, so the assistant never reads the brackets aloud. The page URL is taken from the widget, without its query string or fragment, so an order key on a checkout page is not stored. A lead is stored in `{prefix}doormanai_leads`, emailed to the address in the capability settings or to the admin email, and listed under **Recent leads** with delete and CSV export.
 
 Limits: 5 leads per visitor and 50 for the site, each UTC day.
 

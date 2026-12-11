@@ -151,9 +151,13 @@ check( 'shirt' === ( $seen[0]['query'] ?? '' ), 'the tool receives the arguments
 check( 'tool' === ( $http->sent[1]['messages'][3]['role'] ?? '' ) && str_contains( (string) ( $http->sent[1]['messages'][3]['content'] ?? '' ), '20.00' ), 'the tool result is sent back to the model' );
 check( 5 === ( $actions->all()[0]['product_id'] ?? 0 ), 'the tool action is collected for the widget' );
 
-$http  = new FakeProvider( array( array( 'status' => 400, 'body' => '{"error":"tools"}' ), $ok( 'Hello.' ) ) );
-$reply = $brain( $http, array( 'capability_tools' => static fn(): array => $tools, 'max_reply_tokens' => 0 ) )->reply( $ask, array() );
-check( 'Hello.' === $reply && ! isset( $http->sent[1]['tools'] ), 'a provider that refuses tools is asked again without them' );
+$http  = new FakeProvider( array( array( 'status' => 400, 'body' => '{"error":"cap"}' ), $ok( 'The shirt is 20.' ) ) );
+$reply = $brain( $http, array( 'capability_tools' => static fn(): array => $tools, 'max_reply_tokens' => 1500 ) )->reply( $ask, array() );
+check( 'The shirt is 20.' === $reply && isset( $http->sent[1]['tools'] ) && ! isset( $http->sent[1]['max_tokens'] ), 'a provider that refuses the cap is asked again with the tools kept' );
+
+$http  = new FakeProvider( array( array( 'status' => 400, 'body' => '{"error":"both"}' ), array( 'status' => 400, 'body' => '{"error":"tools"}' ), $ok( 'Hello.' ) ) );
+$reply = $brain( $http, array( 'capability_tools' => static fn(): array => $tools, 'max_reply_tokens' => 1500 ) )->reply( $ask, array() );
+check( 'Hello.' === $reply && isset( $http->sent[1]['tools'] ) && ! isset( $http->sent[2]['tools'] ), 'tools are dropped only after a retry without the cap is also refused' );
 
 $http = new FakeProvider( array( $tool_reply( 'missing_tool', '{}' ), $ok( 'I cannot do that.' ) ) );
 check( 'I cannot do that.' === $brain( $http, array( 'capability_tools' => static fn(): array => $tools ) )->reply( $ask, array() ), 'an unknown tool does not stop the reply' );

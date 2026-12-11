@@ -271,12 +271,14 @@ final class Plugin {
 			return;
 		}
 		$registry = new CapabilityRegistry();
+		// Stored before the hook and boot(), so a callback that asks for the registry gets this
+		// one instead of starting a second build.
+		$this->services['capabilities'] = $registry;
 		$registry->register( new OrdersLookup( $this ) );
 		$registry->register( new LeadCapture( $this ) );
 		$registry->register( new WooShop( $this ) );
 		do_action( 'doorman_ai_register_capabilities', $registry );
 		$registry->boot();
-		$this->services['capabilities'] = $registry;
 	}
 
 	public function accounts(): WpAccounts {

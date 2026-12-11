@@ -44,6 +44,7 @@ final class Widget {
 					'position' => $position,
 					'askLinkText' => (bool) $this->plugin->setting( 'ask_link_text' ),
 					'color'    => sanitize_hex_color( (string) $this->plugin->setting( 'color' ) ) ?: '#1f2937',
+					'nonce'    => wp_create_nonce( 'wp_rest' ),
 					'text'     => array(
 						/* translators: %s: site name */
 						'title'      => '' !== $name ? $name : sprintf( __( '%s assistant', 'doorman-ai' ), $this->plugin->siteName() ),

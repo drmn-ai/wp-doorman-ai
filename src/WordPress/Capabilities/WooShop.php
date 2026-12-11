@@ -466,13 +466,33 @@ final class WooShop extends PluginCapability {
 		);
 	}
 
-	/** @return array{price:string,regular_price:string,sale_price:string} */
+	/**
+	 * Prices as the shop displays them, including tax when the store is set to show it.
+	 * A variable parent has no sale price of its own: `price` is its lowest variation price,
+	 * and `sale_price` stays empty unless this product itself has one.
+	 *
+	 * @return array{price:string,regular_price:string,sale_price:string}
+	 */
 	private function prices( \WC_Product $product ): array {
-		$sale = $product->is_on_sale() ? (string) $product->get_sale_price() : '';
+		$sale = (string) $product->get_sale_price();
+		if ( ! $product->is_on_sale() || '' === $sale ) {
+			$sale = '';
+		}
 		return array(
-			'price'         => (string) $product->get_price(),
-			'regular_price' => (string) $product->get_regular_price(),
-			'sale_price'    => $sale,
+			'price'         => $this->displayPrice( $product, (string) $product->get_price() ),
+			'regular_price' => $this->displayPrice( $product, (string) $product->get_regular_price() ),
+			'sale_price'    => '' === $sale ? '' : $this->displayPrice( $product, $sale ),
 		);
+	}
+
+	private function displayPrice( \WC_Product $product, string $raw ): string {
+		if ( '' === $raw || ! function_exists( 'wc_get_price_to_display' ) ) {
+			return $raw;
+		}
+		$shown = wc_get_price_to_display( $product, array( 'price' => $raw ) );
+		if ( ! is_numeric( $shown ) ) {
+			return $raw;
+		}
+		return function_exists( 'wc_format_decimal' ) ? (string) wc_format_decimal( $shown, wc_get_price_decimals() ) : (string) $shown;
 	}
 }

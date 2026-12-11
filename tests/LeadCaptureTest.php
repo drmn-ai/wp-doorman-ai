@@ -60,6 +60,7 @@ check( null === Lead::clean( 'nope' ), 'a lead that is not an object is dropped'
 check( Lead::email( 'ada@example.com' ) && ! Lead::email( 'not-an-email' ) && ! Lead::email( 'ada@' ) && ! Lead::email( "ada@example.com\nBcc: evil@example.com" ), 'only a normal email address is accepted' );
 
 check( 'https://shop.example/shirts' === Lead::page( 'https://shop.example/shirts' ), 'an https page is kept' );
+check( 'https://shop.example/checkout/order-received/12/' === Lead::page( 'https://shop.example/checkout/order-received/12/?key=wc_order_secret#thanks' ), 'an order key and a fragment are not kept with a lead' );
 check( '' === Lead::page( 'http://user:secret@shop.example/' ) && '' === Lead::page( 'javascript:alert(1)' ) && '' === Lead::page( '/shirts' ), 'credentials, other schemes, and relative urls are dropped' );
 
 $web   = LeadCapture::instructions( 'web' );

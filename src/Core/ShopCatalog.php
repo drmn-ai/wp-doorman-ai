@@ -216,15 +216,18 @@ final class ShopCatalog {
 			'product_id'   => $id,
 			'variation_id' => 'variable' === $type || 'variation' === $type ? $variationId : 0,
 			'quantity'     => $quantity,
-			'url'          => self::addToCartUrl( $home, $id, 'variable' === $type || 'variation' === $type ? $variationId : 0, $attributes ),
+			'url'          => self::addToCartUrl( $home, $id, 'variable' === $type || 'variation' === $type ? $variationId : 0, $attributes, $quantity ),
 		);
 	}
 
 	/**
 	 * @param array<string,string> $attributes
 	 */
-	public static function addToCartUrl( string $home, int $productId, int $variationId, array $attributes ): string {
+	public static function addToCartUrl( string $home, int $productId, int $variationId, array $attributes, int $quantity = 1 ): string {
 		$query = array( 'add-to-cart' => $productId );
+		if ( $quantity > 1 ) {
+			$query['quantity'] = $quantity;
+		}
 		if ( $variationId > 0 ) {
 			$query['variation_id'] = $variationId;
 			foreach ( $attributes as $key => $value ) {
