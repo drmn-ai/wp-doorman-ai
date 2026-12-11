@@ -196,6 +196,45 @@ final class AdminSettingsTest extends TestCase {
 		$this->assertSame( $saved, $out['capabilities'] );
 	}
 
+	public function testChatProviderChoiceAppliesWithoutJavaScript(): void {
+		$this->save( array( 'base_url' => 'https://api.x.ai/v1', 'model' => 'grok-4.7' ) );
+		$openai = $this->admin()->sanitize(
+			array(
+				'chat_provider' => 'openai',
+				'base_url'      => 'https://api.x.ai/v1',
+				'model_choice'  => 'grok-4.7',
+				'model'         => 'grok-4.7',
+			)
+		);
+		$this->assertSame( 'https://api.openai.com/v1', $openai['base_url'] );
+		$this->assertSame( 'gpt-5.5', $openai['model'] );
+		$this->assertArrayNotHasKey( 'chat_provider', $openai );
+
+		$this->save( array( 'base_url' => 'https://llm.example/v1', 'model' => 'site-model' ) );
+		$kept = $this->admin()->sanitize(
+			array(
+				'chat_provider' => 'custom',
+				'base_url'      => 'https://llm.example/v1',
+				'model_choice'  => ProviderCatalog::CUSTOM,
+				'model_custom'  => 'site-model',
+				'model'         => 'site-model',
+			)
+		);
+		$this->assertSame( 'https://llm.example/v1', $kept['base_url'] );
+		$this->assertSame( 'site-model', $kept['model'] );
+
+		$typed = $this->admin()->sanitize(
+			array(
+				'chat_provider' => 'openai',
+				'base_url'      => 'https://other.example/v1',
+				'model_choice'  => ProviderCatalog::CUSTOM,
+				'model_custom'  => 'site-model',
+			)
+		);
+		$this->assertSame( 'https://other.example/v1', $typed['base_url'] );
+		$this->assertSame( 'site-model', $typed['model'] );
+	}
+
 	public function testSaveRedirectKeepsTheOpenTab(): void {
 		$admin    = $this->admin();
 		$settings = 'https://example.com/wp-admin/options-general.php?page=doorman-ai&settings-updated=1';
@@ -223,7 +262,8 @@ final class AdminSettingsTest extends TestCase {
 			$this->assertStringContainsString( 'data-tab="' . $id . '"', $html );
 		}
 		$this->assertStringContainsString( 'name="doorman_ai_tab"', $html );
-		$this->assertStringContainsString( 'id="fd-chat_provider"', $html );
+		$this->assertStringContainsString( 'name="doorman_ai_settings[chat_provider]"', $html );
+		$this->assertStringContainsString( 'name="doorman_ai_settings[model]"', $html );
 		$this->assertStringContainsString( 'id="fd-chat_enabled"', $html );
 		$this->assertStringContainsString( 'id="fd-voice_enabled"', $html );
 		$this->assertMatchesRegularExpression( '/<option value="xai" selected="selected">xAI \(Grok\)/', $html );

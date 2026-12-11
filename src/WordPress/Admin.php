@@ -92,6 +92,7 @@ final class Admin {
 		foreach ( array( 'model', 'voice_model', 'voice_name' ) as $field ) {
 			$this->assignChoice( $input, $out, $field, (string) Plugin::defaults()[ $field ], false, false, 0 );
 		}
+		$this->applyChatProvider( $input, $old, $out );
 		$this->assignChoice( $input, $out, 'assistant_name', '', false, true, 0 );
 		foreach ( array( 'deepgram_listen_model', 'deepgram_think_model', 'deepgram_speak_model' ) as $field ) {
 			$this->assignChoice( $input, $out, $field, (string) Plugin::defaults()[ $field ], true, false, 120 );
@@ -144,6 +145,41 @@ final class Admin {
 			return $location;
 		}
 		return add_query_arg( 'tab', $raw, $location );
+	}
+
+	/**
+	 * Applies a Chat provider choice when the browser did not rewrite the address and model.
+	 * xAI and OpenAI fill their preset address and default model. A custom address typed in the
+	 * same save, and a model typed under Custom…, are left as entered. The choice is not stored.
+	 *
+	 * @param array<string,mixed> $input
+	 * @param array<string,mixed> $old
+	 * @param array<string,mixed> $out
+	 */
+	private function applyChatProvider( array $input, array $old, array &$out ): void {
+		if ( ! isset( $input['chat_provider'] ) ) {
+			return;
+		}
+		$chosen = sanitize_key( (string) $input['chat_provider'] );
+		if ( ProviderCatalog::CHAT_CUSTOM === $chosen || ! isset( ProviderCatalog::chatProviders()[ $chosen ] ) ) {
+			return;
+		}
+		$spec        = ProviderCatalog::chatProviders()[ $chosen ];
+		$posted_base = ProviderCatalog::normalizeBaseUrl( (string) $out['base_url'] );
+		$old_base    = ProviderCatalog::normalizeBaseUrl( (string) ( $old['base_url'] ?? '' ) );
+		$typed_address = '' !== $posted_base
+			&& $posted_base !== $old_base
+			&& ProviderCatalog::CHAT_CUSTOM === ProviderCatalog::chatProviderId( (string) $out['base_url'] );
+		if ( $typed_address ) {
+			return;
+		}
+		$out['base_url'] = $spec['base_url'];
+		$typed_model     = isset( $input['model_choice'] )
+			&& ProviderCatalog::CUSTOM === $this->cleanSetting( (string) $input['model_choice'], 0 )
+			&& '' !== (string) $out['model'];
+		if ( ! $typed_model && ! array_key_exists( (string) $out['model'], $spec['models'] ) ) {
+			$out['model'] = $spec['default_model'];
+		}
 	}
 
 	/**
@@ -288,7 +324,7 @@ final class Admin {
 		$this->checkbox( 'chat_enabled', __( 'Enable chat', 'doorman-ai' ), __( 'Show the chat assistant to visitors', 'doorman-ai' ) );
 		echo '</tbody><tbody class="doorman-chat-config">';
 		echo '<tr><th scope="row"><label for="fd-chat_provider">' . esc_html__( 'Chat provider', 'doorman-ai' ) . '</label></th><td>';
-		echo '<select id="fd-chat_provider">';
+		echo '<select id="fd-chat_provider" name="' . esc_attr( $name ) . '[chat_provider]">';
 		foreach ( ProviderCatalog::chatProviders() as $id => $provider ) {
 			echo '<option value="' . esc_attr( $id ) . '"' . selected( $chat_id, $id, false ) . '>' . esc_html( $this->chatProviderLabel( $id ) ) . '</option>';
 		}
@@ -497,6 +533,7 @@ html[data-doorman-tab="alerts"] .doorman-ai-panel-alerts{display:block}
 		}
 		echo '<option value="' . esc_attr( ProviderCatalog::CUSTOM ) . '"' . selected( $match['choice'], ProviderCatalog::CUSTOM, false ) . '>' . esc_html__( 'Custom…', 'doorman-ai' ) . '</option>';
 		echo '</select>';
+		echo '<input type="hidden" class="doorman-preset-value" name="' . esc_attr( $name . '[' . $key . ']' ) . '" value="' . esc_attr( $current ) . '">';
 		echo '<input id="fd-' . esc_attr( $key ) . '-custom" type="text" class="regular-text doorman-custom" autocomplete="off" name="' . esc_attr( $name . '[' . $key . '_custom]' ) . '" value="' . esc_attr( $match['custom'] ) . '" placeholder="' . esc_attr__( 'Custom value', 'doorman-ai' ) . '">';
 		if ( '' !== $help ) {
 			echo '<p class="description">' . esc_html( $help ) . '</p>';
@@ -576,6 +613,12 @@ html[data-doorman-tab="alerts"] .doorman-ai-panel-alerts{display:block}
 			if ( input && selectedId && selectedId !== catalog.custom ) { input.value = selectedId; }
 		}
 		syncCustom( select );
+		mirrorChoice( select );
+	}
+	function mirrorChoice( select ) {
+		var row = select && select.closest ? select.closest( 'tr' ) : null;
+		var hidden = row ? row.querySelector( '.doorman-preset-value' ) : null;
+		if ( hidden ) { hidden.value = currentChoice( select ); }
 	}
 	function currentChoice( select ) {
 		if ( ! select ) { return ''; }
@@ -613,17 +656,19 @@ html[data-doorman-tab="alerts"] .doorman-ai-panel-alerts{display:block}
 	var baseInput = document.getElementById( 'fd-base_url' );
 	var modelSelect = document.getElementById( 'fd-model-choice' );
 	var advanced = document.getElementById( 'fd-chat-advanced' );
-	var remembered = chatSelect && chatSelect.value === 'custom' && baseInput ? baseInput.value : '';
+	var rememberedBase = chatSelect && chatSelect.value === 'custom' && baseInput ? baseInput.value : '';
+	var rememberedModel = chatSelect && chatSelect.value === 'custom' ? currentChoice( modelSelect ) : '';
 
 	function applyChatProvider() {
 		if ( ! chatSelect ) { return; }
 		var spec = catalog.chat[ chatSelect.value ] || catalog.chat.xai;
 		if ( chatSelect.value === 'custom' ) {
-			if ( baseInput && isPresetBase( baseInput.value ) && remembered ) { baseInput.value = remembered; }
+			if ( baseInput && isPresetBase( baseInput.value ) && rememberedBase ) { baseInput.value = rememberedBase; }
 			if ( advanced ) { advanced.open = true; }
-			fillSelect( modelSelect, [], currentChoice( modelSelect ) );
+			fillSelect( modelSelect, [], rememberedModel || currentChoice( modelSelect ) );
 		} else {
-			if ( baseInput && ! isPresetBase( baseInput.value ) ) { remembered = baseInput.value; }
+			if ( baseInput && ! isPresetBase( baseInput.value ) ) { rememberedBase = baseInput.value; }
+			if ( modelSelect && modelSelect.value === catalog.custom ) { rememberedModel = currentChoice( modelSelect ); }
 			if ( baseInput ) { baseInput.value = spec.baseUrl; }
 			if ( advanced ) { advanced.open = false; }
 			fillSelect( modelSelect, spec.models, spec.defaultModel );
@@ -634,8 +679,14 @@ html[data-doorman-tab="alerts"] .doorman-ai-panel-alerts{display:block}
 	if ( chatSelect ) { chatSelect.addEventListener( 'change', applyChatProvider ); }
 	if ( baseInput ) {
 		baseInput.addEventListener( 'input', function () {
-			if ( chatSelect && chatSelect.value === 'custom' ) { remembered = baseInput.value; }
+			if ( chatSelect && chatSelect.value === 'custom' ) { rememberedBase = baseInput.value; }
 			updateXaiWarning();
+		} );
+	}
+	var modelCustom = document.getElementById( 'fd-model-custom' );
+	if ( modelCustom ) {
+		modelCustom.addEventListener( 'input', function () {
+			if ( chatSelect && chatSelect.value === 'custom' ) { rememberedModel = modelCustom.value; }
 		} );
 	}
 
@@ -649,9 +700,19 @@ html[data-doorman-tab="alerts"] .doorman-ai-panel-alerts{display:block}
 	}
 
 	document.querySelectorAll( '.doorman-preset select' ).forEach( function ( select ) {
+		var row = select.closest( 'tr' );
+		var input = row ? row.querySelector( '.doorman-custom' ) : null;
 		syncCustom( select );
-		select.addEventListener( 'change', function () { syncCustom( select ); } );
+		mirrorChoice( select );
+		select.addEventListener( 'change', function () { syncCustom( select ); mirrorChoice( select ); } );
+		if ( input ) { input.addEventListener( 'input', function () { mirrorChoice( select ); } ); }
 	} );
+	var settingsForm = chatSelect ? chatSelect.form : null;
+	if ( settingsForm ) {
+		settingsForm.addEventListener( 'submit', function () {
+			document.querySelectorAll( '.doorman-preset select' ).forEach( mirrorChoice );
+		} );
+	}
 
 	function bindOff( boxId, selector ) {
 		var box = document.getElementById( boxId );
