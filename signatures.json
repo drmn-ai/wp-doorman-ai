@@ -1,0 +1,13 @@
+{
+  "signatures": [
+    {
+      "login": "arnaudbud",
+      "id": 1677767,
+      "cla_version": "1",
+      "signed_at": "2026-12-11T19:55:56Z",
+      "repo": "drmn-ai/wp-doorman-ai",
+      "pull_request": 20,
+      "comment_url": "https://github.com/drmn-ai/wp-doorman-ai/pull/20#issuecomment-7632788837"
+    }
+  ]
+}
