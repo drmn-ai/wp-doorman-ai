@@ -219,10 +219,12 @@ final class LeadCapture extends PluginCapability {
 		 * @param array{name:string,email:string,summary:string,page:string,channel:string,id:int} $clean
 		 */
 		do_action( 'doorman_ai_lead_captured', $clean );
-		$forward = $clean;
-		$this->plugin->defer( function () use ( $forward ): void {
-			$this->forward( $forward );
-		} );
+		if ( $id > 0 ) {
+			$forward = $clean;
+			$this->plugin->defer( function () use ( $forward ): void {
+				$this->forward( $forward );
+			} );
+		}
 		return 'ok';
 	}
 

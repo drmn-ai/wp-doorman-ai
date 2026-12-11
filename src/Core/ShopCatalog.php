@@ -147,7 +147,7 @@ final class ShopCatalog {
 		$described = array(
 			'id'             => (int) ( $product['id'] ?? 0 ),
 			'name'           => mb_substr( (string) ( $product['name'] ?? '' ), 0, 200 ),
-			'url'            => Lead::page( (string) ( $product['url'] ?? '' ) ),
+			'url'            => Lead::link( (string) ( $product['url'] ?? '' ) ),
 			'type'           => (string) ( $product['type'] ?? 'simple' ),
 			'price'          => self::money( $product['price'] ?? '' ),
 			'regular_price'  => self::money( $product['regular_price'] ?? '' ),

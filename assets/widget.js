@@ -368,9 +368,8 @@ form svg { width: 18px; height: 18px; }
 					this.add( 'note', data.message || t.added );
 					return;
 				}
-				// A refused add, including the rate limit, stays in the chat. The link is used only when
-				// the cart code did not run: an expired nonce, or the server saying the cart API is down.
-				const link = httpUrl( data.url ) || ( data.code === 'rest_cookie_invalid_nonce' ? httpUrl( action.url ) : '' );
+				// A refused add stays in the chat. The link is used only when the cart code did not run.
+				const link = data.code === 'cart_unavailable' ? httpUrl( data.url ) : ( data.code === 'rest_cookie_invalid_nonce' ? httpUrl( action.url ) : '' );
 				if ( link ) {
 					window.location.assign( link );
 					return;

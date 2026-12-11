@@ -93,6 +93,8 @@ $shirt = array(
 );
 $described = ShopCatalog::describe( $shirt );
 check( '20.00' === $described['price'] && '28.00' === $described['regular_price'] && '20.00' === $described['sale_price'] && 'USD' === $described['currency'], 'live price, regular price, sale price, and currency are kept' );
+check( 'https://shop.example/?product=blue-shirt' === ShopCatalog::describe( array( 'url' => 'https://shop.example/?product=blue-shirt', 'price' => '1.00' ) )['url'], 'a plain product permalink keeps its query' );
+check( 'https://shop.example/' === \DoormanAi\Core\Lead::page( 'https://shop.example/?product=blue-shirt' ), 'a lead page still drops that query' );
 check( 'instock' === $described['stock_status'] && null === $described['stock_quantity'], 'stock status is kept, and an unmanaged quantity stays empty' );
 check( 'Large' === ( $described['variations'][0]['attributes']['attribute_pa_size'] ?? '' ) && 0 === ( $described['variations'][1]['stock_quantity'] ?? -1 ), 'variation attributes and a zero stock count are kept' );
 check( '' === ShopCatalog::describe( array( 'price' => 'free', 'sale_price' => '<b>1</b>' ) )['price'], 'a price that is not a number is dropped' );

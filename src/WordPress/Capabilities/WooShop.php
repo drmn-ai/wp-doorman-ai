@@ -255,7 +255,10 @@ final class WooShop extends PluginCapability {
 			'message' => (string) ( $result['message'] ?? '' ),
 			'count'   => (int) ( $result['count'] ?? 0 ),
 		);
-		if ( isset( $result['url'] ) ) {
+		if ( isset( $result['code'] ) ) {
+			$body['code'] = $result['code'];
+		}
+		if ( isset( $result['url'] ) && 'cart_unavailable' === ( $result['code'] ?? '' ) ) {
 			$body['url'] = $result['url'];
 		}
 		$response = new \WP_REST_Response( $body, $status );
@@ -266,7 +269,7 @@ final class WooShop extends PluginCapability {
 	/**
 	 * Adds the product to the visitor's WooCommerce cart during this request (the browser sent the cart cookie).
 	 *
-	 * @return array{ok:bool,message:string,count?:int,url?:string}
+	 * @return array{ok:bool,message:string,count?:int,code?:string,url?:string}
 	 */
 	public function addToCart( int $productId, int $variationId, int $quantity ): array {
 		$product = $this->loadPublished( $productId );
@@ -278,21 +281,13 @@ final class WooShop extends PluginCapability {
 			);
 		}
 		if ( ! function_exists( 'wc_load_cart' ) ) {
-			return array(
-				'ok'      => false,
-				'message' => __( 'The cart is not available right now.', 'doorman-ai' ),
-				'url'     => (string) $action['url'],
-			);
+			return $this->cartUnavailable( (string) $action['url'] );
 		}
 		wc_load_cart();
 		$wc   = function_exists( 'WC' ) ? WC() : null;
 		$cart = $wc && $wc->cart ? $wc->cart : null;
 		if ( ! $cart ) {
-			return array(
-				'ok'      => false,
-				'message' => __( 'The cart is not available right now.', 'doorman-ai' ),
-				'url'     => (string) $action['url'],
-			);
+			return $this->cartUnavailable( (string) $action['url'] );
 		}
 		$attributes = array();
 		if ( $variationId > 0 ) {
@@ -310,13 +305,22 @@ final class WooShop extends PluginCapability {
 			return array(
 				'ok'      => false,
 				'message' => __( 'That product could not be added to the cart.', 'doorman-ai' ),
-				'url'     => (string) $action['url'],
 			);
 		}
 		return array(
 			'ok'      => true,
 			'message' => __( 'Added to your cart.', 'doorman-ai' ),
 			'count'   => (int) $cart->get_cart_contents_count(),
+		);
+	}
+
+	/** @return array{ok:bool,message:string,code:string,url:string} */
+	private function cartUnavailable( string $url ): array {
+		return array(
+			'ok'      => false,
+			'message' => __( 'The cart is not available right now.', 'doorman-ai' ),
+			'code'    => 'cart_unavailable',
+			'url'     => $url,
 		);
 	}
 
@@ -474,6 +478,15 @@ final class WooShop extends PluginCapability {
 	 * @return array{price:string,regular_price:string,sale_price:string}
 	 */
 	private function prices( \WC_Product $product ): array {
+		// A variable parent's own price uses the parent's tax class. The storefront price is the
+		// cheapest variation, taxed as that variation. get_variation_prices( true ) is that figure.
+		if ( $product->is_type( 'variable' ) && method_exists( $product, 'get_variation_prices' ) ) {
+			$shown = $product->get_variation_prices( true );
+			$from  = $this->lowestVariation( is_array( $shown ) ? $shown : array() );
+			if ( null !== $from ) {
+				return $from;
+			}
+		}
 		$sale = (string) $product->get_sale_price();
 		if ( ! $product->is_on_sale() || '' === $sale ) {
 			$sale = '';
@@ -483,6 +496,44 @@ final class WooShop extends PluginCapability {
 			'regular_price' => $this->displayPrice( $product, (string) $product->get_regular_price() ),
 			'sale_price'    => '' === $sale ? '' : $this->displayPrice( $product, $sale ),
 		);
+	}
+
+	/**
+	 * The cheapest display price among variations, with that variation's regular and sale prices.
+	 *
+	 * @param array<string,mixed> $shown
+	 * @return array{price:string,regular_price:string,sale_price:string}|null
+	 */
+	private function lowestVariation( array $shown ): ?array {
+		$prices   = is_array( $shown['price'] ?? null ) ? $shown['price'] : array();
+		$regulars = is_array( $shown['regular_price'] ?? null ) ? $shown['regular_price'] : array();
+		$sales    = is_array( $shown['sale_price'] ?? null ) ? $shown['sale_price'] : array();
+		$chosen   = null;
+		$lowest   = null;
+		foreach ( $prices as $id => $amount ) {
+			if ( ! is_numeric( $amount ) ) {
+				continue;
+			}
+			if ( null === $lowest || (float) $amount < $lowest ) {
+				$lowest = (float) $amount;
+				$chosen = $id;
+			}
+		}
+		if ( null === $chosen || null === $lowest ) {
+			return null;
+		}
+		$regular = isset( $regulars[ $chosen ] ) && is_numeric( $regulars[ $chosen ] ) ? $this->decimal( (float) $regulars[ $chosen ] ) : '';
+		$sale    = isset( $sales[ $chosen ] ) && is_numeric( $sales[ $chosen ] ) ? (float) $sales[ $chosen ] : null;
+		$on_sale = null !== $sale && '' !== $regular && (float) $regular > $sale;
+		return array(
+			'price'         => $this->decimal( $lowest ),
+			'regular_price' => $regular,
+			'sale_price'    => $on_sale ? $this->decimal( $sale ) : '',
+		);
+	}
+
+	private function decimal( float $amount ): string {
+		return function_exists( 'wc_format_decimal' ) ? (string) wc_format_decimal( $amount, wc_get_price_decimals() ) : (string) $amount;
 	}
 
 	private function displayPrice( \WC_Product $product, string $raw ): string {

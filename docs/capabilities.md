@@ -71,7 +71,7 @@ add_action( 'doorman_ai_register_capabilities', function ( $registry ) {
 					'description' => 'Returns the shop opening hours.',
 					'parameters'  => array(
 						'type'       => 'object',
-						'properties' => array(),
+						'properties' => (object) array(),
 					),
 					'channels'    => array( 'web', 'voice', 'agent' ),
 					'handle'      => array( $this, 'hours' ),

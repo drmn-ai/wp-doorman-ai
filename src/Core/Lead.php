@@ -100,32 +100,50 @@ final class Lead {
 	}
 
 	/**
-	 * Scheme, host, and path of an http(s) address. The query and fragment are dropped: an order
-	 * confirmation page puts the order key in the query, and that must not be stored or emailed.
+	 * An http(s) address for a product link. The query is kept, so a plain permalink such as
+	 * `/?product=shirt` still points at the product. The fragment and any user info are dropped.
+	 */
+	public static function link( string $url ): string {
+		$built = self::address( $url, true );
+		return null === $built ? '' : $built;
+	}
+
+	/**
+	 * Scheme, host, and path only. The query and fragment are dropped: an order confirmation
+	 * page puts the order key in the query, and that must not be stored or emailed.
 	 */
 	public static function page( string $url ): string {
+		$built = self::address( $url, false );
+		return null === $built ? '' : $built;
+	}
+
+	private static function address( string $url, bool $query ): ?string {
 		$url = trim( $url );
 		if ( ! preg_match( '#^https?://#i', $url ) ) {
-			return '';
+			return null;
 		}
 		$url   = str_replace( array( "\r", "\n", "\0" ), '', $url );
 		$parts = parse_url( $url );
 		if ( ! is_array( $parts ) || empty( $parts['host'] ) || ! is_string( $parts['host'] ) ) {
-			return '';
+			return null;
 		}
 		if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
-			return '';
+			return null;
 		}
 		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
 		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
-			return '';
+			return null;
 		}
-		$path = isset( $parts['path'] ) && is_string( $parts['path'] ) && '' !== $parts['path'] ? $parts['path'] : '/';
+		$path  = isset( $parts['path'] ) && is_string( $parts['path'] ) && '' !== $parts['path'] ? $parts['path'] : '/';
 		$clean = $scheme . '://' . $parts['host'];
 		if ( isset( $parts['port'] ) && is_numeric( $parts['port'] ) ) {
 			$clean .= ':' . (int) $parts['port'];
 		}
-		return mb_substr( $clean . $path, 0, self::PAGE_MAX );
+		$clean .= $path;
+		if ( $query && isset( $parts['query'] ) && is_string( $parts['query'] ) && '' !== $parts['query'] ) {
+			$clean .= '?' . str_replace( array( "\r", "\n", "\0" ), '', $parts['query'] );
+		}
+		return mb_substr( $clean, 0, self::PAGE_MAX );
 	}
 
 	/**
