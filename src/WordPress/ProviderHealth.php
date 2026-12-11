@@ -257,6 +257,7 @@ final class ProviderHealth {
 	 * @return array{0:bool,1:string}
 	 */
 	public function check( string $channel = 'test' ): array {
+		$this->retireUnusedVoice();
 		$chat_key = (string) $this->plugin->setting( 'api_key' );
 		$voice_only = '' === $chat_key && Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() && $this->plugin->voiceReady();
 		if ( '' === $chat_key && ! $voice_only ) {
@@ -317,6 +318,45 @@ final class ProviderHealth {
 	}
 
 	/**
+	 * A Deepgram voice outage can open with no chat key. Turning voice off then has nothing
+	 * to ask, so the outage is closed here instead of waiting for a chat recovery.
+	 * A site that still has a chat key keeps the outage until chat answers.
+	 */
+	private function retireUnusedVoice(): void {
+		$state = $this->state();
+		if ( ! self::voiceOutageRetiresWithoutChat(
+			$this->plugin->voiceReady(),
+			(string) $this->plugin->setting( 'api_key' ),
+			$state['broken'],
+			$state['caps']
+		) ) {
+			return;
+		}
+		$this->change(
+			function ( array $state ): ?array {
+				if ( ! $state['broken'] || ! in_array( 'voice', $state['caps'], true ) || in_array( 'text', $state['caps'], true ) ) {
+					return null;
+				}
+				$state['caps']   = array();
+				$state['scoped'] = array();
+				$state['streak'] = 0;
+				$state['broken'] = false;
+				return $state;
+			}
+		);
+		delete_transient( 'doorman_ai_provider_check' );
+	}
+
+	/**
+	 * True when voice is off, chat has no key, and the open outage is voice alone.
+	 *
+	 * @param list<string> $caps
+	 */
+	private static function voiceOutageRetiresWithoutChat( bool $voiceReady, string $chatKey, bool $broken, array $caps ): bool {
+		return ! $voiceReady && '' === $chatKey && $broken && in_array( 'voice', $caps, true ) && ! in_array( 'text', $caps, true );
+	}
+
+	/**
 	 * Takes voice's own problem off an outage once voice isn't offered, without counting it as a
 	 * success: the outage then ends with chat's next answer, or at once when chat is fine.
 	 */
@@ -335,6 +375,7 @@ final class ProviderHealth {
 
 	/** The hourly check while broken. */
 	public function probe(): void {
+		$this->retireUnusedVoice();
 		$chat_key   = (string) $this->plugin->setting( 'api_key' );
 		$voice_only = '' === $chat_key && Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() && $this->plugin->voiceReady();
 		if ( ! $this->broken() || ( '' === $chat_key && ! $voice_only ) ) {
