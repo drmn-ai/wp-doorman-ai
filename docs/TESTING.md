@@ -9,6 +9,8 @@ No WordPress is required for the core checks, including Deepgram settings, the `
 ```sh
 php -l doorman-ai.php
 php tests/run.php
+composer install
+vendor/bin/phpunit
 node tests/widget-links.test.mjs
 node tests/widget-cart.test.mjs
 node tests/widget-window.test.mjs

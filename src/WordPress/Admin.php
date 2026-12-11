@@ -1,6 +1,6 @@
 <?php
 /**
- * Settings → Doorman.ai: one key to paste, a status checklist, and a log of agent conversations.
+ * Settings → Doorman.ai: a status checklist, tabbed settings, and a log of agent conversations.
  *
  * @package DoormanAi
  */
@@ -12,11 +12,15 @@ namespace DoormanAi\WordPress;
 defined( 'ABSPATH' ) || exit;
 
 use DoormanAi\Core\Capability;
+use DoormanAi\Core\ProviderCatalog;
 use DoormanAi\Core\Voice;
 
 final class Admin {
 
 	private const PAGE = 'doorman-ai';
+
+	/** @var array<int,string> */
+	public const TAB_IDS = array( 'assistant', 'chat', 'requests', 'alerts' );
 
 	public function __construct( private Plugin $plugin ) {}
 
@@ -24,6 +28,7 @@ final class Admin {
 		add_action( 'admin_menu', array( $this, 'menu' ) );
 		add_action( 'admin_init', array( $this, 'init' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( DOORMAN_AI_FILE ), array( $this, 'links' ) );
+		add_filter( 'wp_redirect', array( $this, 'preserveTab' ) );
 	}
 
 	public function menu(): void {
@@ -84,16 +89,12 @@ final class Admin {
 		}
 		$base = isset( $input['base_url'] ) ? esc_url_raw( trim( (string) $input['base_url'] ), array( 'https' ) ) : '';
 		$out['base_url'] = '' !== $base ? untrailingslashit( $base ) : Plugin::defaults()['base_url'];
-		foreach ( array( 'model', 'voice_model', 'voice_name', 'assistant_name' ) as $field ) {
-			$value         = isset( $input[ $field ] ) ? sanitize_text_field( (string) $input[ $field ] ) : '';
-			$out[ $field ] = '' !== $value || 'assistant_name' === $field ? $value : Plugin::defaults()[ $field ];
+		foreach ( array( 'model', 'voice_model', 'voice_name' ) as $field ) {
+			$this->assignChoice( $input, $out, $field, (string) Plugin::defaults()[ $field ], false, false, 0 );
 		}
+		$this->assignChoice( $input, $out, 'assistant_name', '', false, true, 0 );
 		foreach ( array( 'deepgram_listen_model', 'deepgram_think_model', 'deepgram_speak_model' ) as $field ) {
-			if ( ! isset( $input[ $field ] ) ) {
-				continue;
-			}
-			$value         = mb_substr( sanitize_text_field( (string) $input[ $field ] ), 0, 120 );
-			$out[ $field ] = '' !== $value ? $value : Plugin::defaults()[ $field ];
+			$this->assignChoice( $input, $out, $field, (string) Plugin::defaults()[ $field ], true, false, 120 );
 		}
 		if ( isset( $input['deepgram_think_provider'] ) ) {
 			$out['deepgram_think_provider'] = Voice::thinkProvider( sanitize_text_field( (string) $input['deepgram_think_provider'] ) );
@@ -130,17 +131,588 @@ final class Admin {
 		return $out;
 	}
 
+	/**
+	 * Keeps the open tab in the URL after Save Changes. options.php has already checked the nonce.
+	 */
+	public function preserveTab( string $location ): string {
+		if ( ! str_contains( $location, 'page=' . self::PAGE ) ) {
+			return $location;
+		}
+		$raw = $_POST['doorman_ai_tab'] ?? ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$raw = is_string( $raw ) ? sanitize_key( wp_unslash( $raw ) ) : '';
+		if ( ! in_array( $raw, self::TAB_IDS, true ) ) {
+			return $location;
+		}
+		return add_query_arg( 'tab', $raw, $location );
+	}
+
+	/**
+	 * A posted preset, its Custom text, or the legacy plain field.
+	 * Missing deepgram fields keep the saved value. Other missing fields use the default,
+	 * and an empty assistant name stays empty, matching the previous text inputs.
+	 *
+	 * @param array<string,mixed> $input
+	 * @param array<string,mixed> $out
+	 */
+	private function assignChoice( array $input, array &$out, string $field, string $fallback, bool $keepWhenMissing, bool $allowEmpty, int $max ): void {
+		$resolved = ProviderCatalog::resolvePosted(
+			$this->postedString( $input, $field . '_choice', $max ),
+			$this->postedString( $input, $field . '_custom', $max ),
+			$this->postedString( $input, $field, $max ),
+			$fallback,
+			$allowEmpty
+		);
+		if ( null === $resolved ) {
+			if ( ! $keepWhenMissing ) {
+				$out[ $field ] = $allowEmpty ? '' : $fallback;
+			}
+			return;
+		}
+		$out[ $field ] = $resolved;
+	}
+
+	/** @param array<string,mixed> $input */
+	private function postedString( array $input, string $key, int $max ): ?string {
+		if ( ! array_key_exists( $key, $input ) ) {
+			return null;
+		}
+		$value = $input[ $key ];
+		return $this->cleanSetting( is_scalar( $value ) ? (string) $value : '', $max );
+	}
+
+	private function cleanSetting( string $value, int $max ): string {
+		$value = sanitize_text_field( $value );
+		return $max > 0 ? mb_substr( $value, 0, $max ) : $value;
+	}
+
+	private function requestedTab(): string {
+		$raw = $_GET['tab'] ?? ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab = is_string( $raw ) ? sanitize_key( wp_unslash( $raw ) ) : '';
+		return in_array( $tab, self::TAB_IDS, true ) ? $tab : 'assistant';
+	}
+
+	private function tabLabel( string $id ): string {
+		return match ( $id ) {
+			'assistant' => __( 'Assistant & Widget', 'doorman-ai' ),
+			'chat'      => __( 'Chat & Voice', 'doorman-ai' ),
+			'requests'  => __( 'Requests & Agents', 'doorman-ai' ),
+			'alerts'    => __( 'Alerts & Limits', 'doorman-ai' ),
+			default     => $id,
+		};
+	}
+
+	/** @return array{before:string,after:string} */
+	private function keyCopy( string $provider ): array {
+		if ( ProviderCatalog::CHAT_OPENAI === $provider ) {
+			return array(
+				'before' => __( 'An OpenAI key from ', 'doorman-ai' ),
+				'after'  => __( '. It powers chat.', 'doorman-ai' ),
+			);
+		}
+		if ( ProviderCatalog::CHAT_CUSTOM === $provider ) {
+			return array(
+				'before' => __( 'A key for the OpenAI-compatible API at the address under Advanced.', 'doorman-ai' ),
+				'after'  => '',
+			);
+		}
+		return array(
+			'before' => __( 'An xAI key from ', 'doorman-ai' ),
+			'after'  => __( '. It powers chat. When Voice provider is xAI, it powers voice too.', 'doorman-ai' ),
+		);
+	}
+
+	/** @return array<string,mixed> */
+	private function scriptCatalog(): array {
+		$catalog = ProviderCatalog::clientCatalog();
+		foreach ( array_keys( $catalog['chat'] ) as $id ) {
+			$copy                                  = $this->keyCopy( (string) $id );
+			$catalog['chat'][ $id ]['keyBefore']   = $copy['before'];
+			$catalog['chat'][ $id ]['keyAfter']    = $copy['after'];
+		}
+		$catalog['customLabel'] = __( 'Custom…', 'doorman-ai' );
+		$catalog['storedNote']  = __( 'It is stored in this site\'s database.', 'doorman-ai' );
+		return $catalog;
+	}
+
+	private function settingsForm(): void {
+		$p          = $this->plugin;
+		$base       = (string) $p->setting( 'base_url' );
+		$chat_id    = ProviderCatalog::chatProviderId( $base );
+		$chat_on    = (bool) $p->setting( 'chat_enabled' );
+		$voice_on   = (bool) $p->setting( 'voice_enabled' );
+		$voice_id   = $p->voiceProvider();
+		$think_id   = Voice::thinkProvider( (string) $p->setting( 'deepgram_think_provider' ) );
+		$tab        = $this->requestedTab();
+		$chat_class = 'doorman-chat' . ( $chat_on ? '' : ' is-off' );
+		$voice_class = 'doorman-voice' . ( $voice_on ? '' : ' is-off' ) . ( Voice::PROVIDER_DEEPGRAM === $voice_id ? ' is-deepgram' : ' is-xai' );
+		$name       = Plugin::OPTION;
+		$this->tabBoot();
+		echo '<form method="post" action="options.php">';
+		settings_fields( self::PAGE );
+		echo '<input type="hidden" name="doorman_ai_tab" id="doorman-ai-tab-input" value="' . esc_attr( $tab ) . '">';
+		echo '<nav class="nav-tab-wrapper" id="doorman-ai-tabs" aria-label="' . esc_attr__( 'Doorman.ai settings', 'doorman-ai' ) . '">';
+		foreach ( self::TAB_IDS as $id ) {
+			$class = 'nav-tab' . ( $id === $tab ? ' nav-tab-active' : '' );
+			echo '<a href="#' . esc_attr( $id ) . '" class="' . esc_attr( $class ) . '" data-tab="' . esc_attr( $id ) . '">' . esc_html( $this->tabLabel( $id ) ) . '</a>';
+		}
+		echo '</nav>';
+		echo '<script>(function(){var id=document.documentElement.getAttribute("data-doorman-tab");if(!id){return;}document.querySelectorAll("#doorman-ai-tabs .nav-tab").forEach(function(link){var on=link.getAttribute("data-tab")===id;link.classList.toggle("nav-tab-active",on);});var input=document.getElementById("doorman-ai-tab-input");if(input){input.value=id;}})();</script>';
+
+		echo '<div class="doorman-ai-panel doorman-ai-panel-assistant" id="doorman-panel-assistant">';
+		echo '<h2>' . esc_html__( 'Assistant & Widget', 'doorman-ai' ) . '</h2>';
+		echo '<table class="form-table" role="presentation">';
+		$this->text( 'assistant_name', __( 'Assistant name', 'doorman-ai' ), __( 'Optional. Shown in the widget and to personal agents.', 'doorman-ai' ) );
+		$this->text( 'greeting', __( 'Greeting', 'doorman-ai' ), __( 'Optional first message in the widget. Deepgram also speaks it at the start of a voice call.', 'doorman-ai' ) );
+		$this->textarea( 'instructions', __( 'Instructions', 'doorman-ai' ), __( 'Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products.', 'doorman-ai' ) );
+		echo '<tr><th scope="row"><label for="fd-color">' . esc_html__( 'Color', 'doorman-ai' ) . '</label></th><td><input id="fd-color" type="color" name="' . esc_attr( $name ) . '[color]" value="' . esc_attr( (string) $p->setting( 'color' ) ) . '"></td></tr>';
+		$this->select(
+			'widget_position',
+			__( 'Widget position', 'doorman-ai' ),
+			array(
+				'bottom-right'  => __( 'Bottom right', 'doorman-ai' ),
+				'bottom-left'   => __( 'Bottom left', 'doorman-ai' ),
+				'bottom-center' => __( 'Bottom center', 'doorman-ai' ),
+				'middle-right'  => __( 'Middle right', 'doorman-ai' ),
+				'middle-left'   => __( 'Middle left', 'doorman-ai' ),
+			),
+			__( 'Move it away from other chat bubbles, such as WhatsApp or live chat.', 'doorman-ai' )
+		);
+		$this->checkbox( 'ask_link_text', __( 'Chat links', 'doorman-ai' ), __( 'When a #doorman-chat link has no question of its own, send its text as the visitor\'s first question. To give a link its own question, end it with #doorman-chat= and the question.', 'doorman-ai' ) );
+		echo '</table></div>';
+
+		echo '<div class="doorman-ai-panel doorman-ai-panel-chat" id="doorman-panel-chat">';
+		echo '<h2>' . esc_html__( 'Chat & Voice', 'doorman-ai' ) . '</h2>';
+		echo '<h3>' . esc_html__( 'Text Chat', 'doorman-ai' ) . '</h3>';
+		echo '<div class="' . esc_attr( $chat_class ) . '">';
+		echo '<table class="form-table" role="presentation"><tbody>';
+		$this->checkbox( 'chat_enabled', __( 'Enable chat', 'doorman-ai' ), __( 'Show the chat assistant to visitors', 'doorman-ai' ) );
+		echo '</tbody><tbody class="doorman-chat-config">';
+		echo '<tr><th scope="row"><label for="fd-chat_provider">' . esc_html__( 'Chat provider', 'doorman-ai' ) . '</label></th><td>';
+		echo '<select id="fd-chat_provider">';
+		foreach ( ProviderCatalog::chatProviders() as $id => $provider ) {
+			echo '<option value="' . esc_attr( $id ) . '"' . selected( $chat_id, $id, false ) . '>' . esc_html( $this->chatProviderLabel( $id ) ) . '</option>';
+		}
+		echo '</select>';
+		echo '<p class="description">' . esc_html__( 'Fills the chat model and the API address. xAI defaults to grok-4.7 at https://api.x.ai/v1. OpenAI defaults to gpt-5.5 at https://api.openai.com/v1. Custom keeps any OpenAI-compatible address.', 'doorman-ai' ) . '</p>';
+		echo '</td></tr>';
+		$this->chatKey( $chat_id );
+		$this->preset(
+			'model',
+			__( 'Chat model', 'doorman-ai' ),
+			ProviderCatalog::chatModels( $chat_id ),
+			__( 'Documented models for the selected provider. Custom keeps any other model id.', 'doorman-ai' )
+		);
+		echo '</tbody></table>';
+		$advanced_open = ProviderCatalog::CHAT_CUSTOM === $chat_id ? ' open' : '';
+		echo '<details id="fd-chat-advanced" class="doorman-advanced doorman-chat-config"' . $advanced_open . '>';
+		echo '<summary>' . esc_html__( 'Advanced', 'doorman-ai' ) . '</summary>';
+		echo '<table class="form-table" role="presentation">';
+		$this->text( 'base_url', __( 'API address', 'doorman-ai' ), __( 'Filled in for xAI and OpenAI. For a custom provider, paste the OpenAI-style base URL. xAI voice needs https://api.x.ai/v1. HTTPS only. An empty address is saved as the xAI default.', 'doorman-ai' ) );
+		echo '</table></details></div>';
+
+		echo '<h3>' . esc_html__( 'Voice Calls', 'doorman-ai' ) . '</h3>';
+		echo '<div class="' . esc_attr( $voice_class ) . '">';
+		echo '<table class="form-table" role="presentation"><tbody>';
+		$this->checkbox( 'voice_enabled', __( 'Enable voice', 'doorman-ai' ), __( 'Let visitors talk to the assistant', 'doorman-ai' ) );
+		echo '</tbody><tbody class="doorman-voice-config">';
+		$this->select(
+			'voice_provider',
+			__( 'Voice provider', 'doorman-ai' ),
+			array(
+				'xai'      => __( 'xAI', 'doorman-ai' ),
+				'deepgram' => __( 'Deepgram', 'doorman-ai' ),
+			),
+			__( 'xAI uses the API key and address from Text Chat. Deepgram uses its own key. Chat stays on the provider above either way.', 'doorman-ai' )
+		);
+		$xai_base_ok = ProviderCatalog::CHAT_XAI === ProviderCatalog::chatProviderId( $base );
+		echo '<tr' . $this->voiceAttr( 'xai' ) . '><th scope="row">' . esc_html__( 'xAI voice', 'doorman-ai' ) . '</th><td>';
+		echo '<p class="description">' . esc_html__( 'Uses the xAI API key and address from Text Chat above.', 'doorman-ai' ) . '</p>';
+		echo '<p id="fd-xai-base-warning" class="doorman-xai-warning"' . ( $xai_base_ok ? ' hidden' : '' ) . '>' . esc_html__( 'xAI voice calls need the Text Chat API address to be https://api.x.ai/v1. The address above is different, so voice will not connect until Text Chat points at xAI.', 'doorman-ai' ) . '</p>';
+		echo '</td></tr>';
+		$this->preset(
+			'voice_name',
+			__( 'Voice', 'doorman-ai' ),
+			ProviderCatalog::xaiVoices(),
+			__( 'Documented xAI voices. eve is the default.', 'doorman-ai' ),
+			'xai'
+		);
+		$this->preset(
+			'voice_model',
+			__( 'Voice model', 'doorman-ai' ),
+			ProviderCatalog::xaiVoiceModels(),
+			__( 'grok-voice-latest is the default and tracks the current voice model.', 'doorman-ai' ),
+			'xai'
+		);
+		$this->deepgramKey();
+		$this->preset(
+			'deepgram_listen_model',
+			__( 'Speech model', 'doorman-ai' ),
+			ProviderCatalog::listenModels(),
+			__( 'Deepgram speech-to-text. nova-3 is the default. flux-general-en uses the v2 API.', 'doorman-ai' ),
+			'deepgram'
+		);
+		$this->select(
+			'deepgram_think_provider',
+			__( 'Think provider', 'doorman-ai' ),
+			array(
+				'open_ai'   => __( 'OpenAI (Deepgram-managed)', 'doorman-ai' ),
+				'anthropic' => __( 'Anthropic (Deepgram-managed)', 'doorman-ai' ),
+				'google'    => __( 'Google (Deepgram-managed)', 'doorman-ai' ),
+				'groq'      => __( 'Groq (Deepgram-managed)', 'doorman-ai' ),
+				'nvidia'    => __( 'NVIDIA (Deepgram-managed)', 'doorman-ai' ),
+				'deepgram'  => __( 'Deepgram', 'doorman-ai' ),
+			),
+			__( 'Who answers during the call. Changing this selects that provider\'s recommended model. Managed providers are billed to your Deepgram account.', 'doorman-ai' ),
+			'deepgram'
+		);
+		$this->preset(
+			'deepgram_think_model',
+			__( 'Think model', 'doorman-ai' ),
+			ProviderCatalog::thinkModels( $think_id ),
+			__( 'Documented models for the think provider. The default for OpenAI is gpt-4o-mini. Custom keeps any other model id. Deepgram\'s think-fast model requires the Model Improvement Program.', 'doorman-ai' ),
+			'deepgram'
+		);
+		$this->preset(
+			'deepgram_speak_model',
+			__( 'Speak voice', 'doorman-ai' ),
+			ProviderCatalog::speakVoices(),
+			__( 'Documented Aura-2 and Flux voices. aura-2-thalia-en is the default. A Flux voice such as flux-kit-en uses the v2 API. Any other Deepgram voice id can be entered as Custom.', 'doorman-ai' ),
+			'deepgram'
+		);
+		$this->select(
+			'deepgram_region',
+			__( 'Voice region', 'doorman-ai' ),
+			array(
+				''   => __( 'Global', 'doorman-ai' ),
+				'us' => __( 'United States', 'doorman-ai' ),
+				'eu' => __( 'European Union', 'doorman-ai' ),
+				'au' => __( 'Australia', 'doorman-ai' ),
+				'in' => __( 'India', 'doorman-ai' ),
+			),
+			__( 'Where the voice call is processed. Global is wss://agent.deepgram.com.', 'doorman-ai' ),
+			'deepgram'
+		);
+		echo '</tbody></table>';
+		$endpoint_open = '' !== trim( (string) $p->setting( 'deepgram_think_endpoint' ) ) ? ' open' : '';
+		echo '<details id="fd-deepgram-advanced" class="doorman-advanced doorman-voice-config doorman-voice-only doorman-voice-only-deepgram"' . $endpoint_open . '>';
+		echo '<summary>' . esc_html__( 'Advanced', 'doorman-ai' ) . '</summary>';
+		echo '<table class="form-table" role="presentation">';
+		$this->text( 'deepgram_think_endpoint', __( 'Custom model address', 'doorman-ai' ), __( 'Optional. Leave empty to use the managed model above. If you paste an address, Deepgram calls it without your chat API key. Use a managed model when the address needs that key. A Deepgram think provider ignores this address.', 'doorman-ai' ) );
+		echo '</table></details></div></div>';
+
+		echo '<div class="doorman-ai-panel doorman-ai-panel-requests" id="doorman-panel-requests">';
+		echo '<h2>' . esc_html__( 'Requests & Agents', 'doorman-ai' ) . '</h2>';
+		echo '<h3>' . esc_html__( 'Requests from visitors', 'doorman-ai' ) . '</h3>';
+		echo '<table class="form-table" role="presentation">';
+		$this->checkbox( 'requests_enabled', __( 'Take requests', 'doorman-ai' ), __( 'In the chat, the assistant can take a visitor\'s request, such as booking a consultation, and email it to you. It asks for their details, reads them back, and sends only once they confirm. It never books or promises anything.', 'doorman-ai' ) );
+		/* translators: %s: the site's admin email address */
+		$this->text( 'requests_email', __( 'Send requests to', 'doorman-ai' ), sprintf( __( 'Optional. Leave empty to use the admin email, %s. Requests are also listed below this form, in case an email doesn\'t arrive.', 'doorman-ai' ), (string) get_option( 'admin_email' ) ) );
+		$this->textarea( 'requests_ask', __( 'What to ask for', 'doorman-ai' ), __( 'Optional. Besides a name and an email or phone, which the assistant always asks for. For example: what the consultation is for, in person or online, and preferred days and times.', 'doorman-ai' ), 2 );
+		echo '</table>';
+		echo '<h3>' . esc_html__( 'For personal AI agents', 'doorman-ai' ) . '</h3>';
+		echo '<table class="form-table" role="presentation">';
+		$this->checkbox( 'agents_enabled', __( 'Personal Agent Protocol', 'doorman-ai' ), __( 'Let people\'s AI agents find this site and ask its assistant questions', 'doorman-ai' ) );
+		$this->checkbox( 'signin_enabled', __( 'Account sign-in', 'doorman-ai' ), \DoormanAi\WordPress\WpAccounts::shop()
+			? __( 'Let visitors connect their AI agent to their account, so the assistant can look up their own orders. Read-only: agents can\'t change or place orders.', 'doorman-ai' )
+			: __( 'Let visitors connect their AI agent to their account, so the assistant can answer questions about it. Read-only.', 'doorman-ai' ) );
+		$this->textarea( 'description', __( 'What the assistant can help with', 'doorman-ai' ), __( 'Optional. Personal agents read this to decide whether to ask. Published in poppy.json.', 'doorman-ai' ), 2 );
+		$this->textarea( 'no_person', __( 'When an agent asks for a person', 'doorman-ai' ), __( 'Optional. No live handoff yet, so the assistant says this instead. Add how to reach you and when.', 'doorman-ai' ), 2 );
+		$this->textarea( 'blocked_agents', __( 'Blocked agents', 'doorman-ai' ), __( 'One host per line, such as agent.example. Requests from these personal agents are refused.', 'doorman-ai' ), 2 );
+		echo '</table>';
+		$this->capabilities();
+		echo '</div>';
+
+		echo '<div class="doorman-ai-panel doorman-ai-panel-alerts" id="doorman-panel-alerts">';
+		echo '<h2>' . esc_html__( 'Alerts & Limits', 'doorman-ai' ) . '</h2>';
+		echo '<h3>' . esc_html__( 'Alerts', 'doorman-ai' ) . '</h3>';
+		echo '<table class="form-table" role="presentation">';
+		$this->checkbox( 'alerts_enabled', __( 'Email alerts', 'doorman-ai' ), __( 'Email me when the assistant stops answering because of the AI provider, such as when the account runs out of credit or the key is refused, and again when it answers again. At most one email per problem every 6 hours. A notice also shows on every wp-admin screen while it lasts, and alerts are listed below this form.', 'doorman-ai' ) );
+		/* translators: %s: the site's admin email address */
+		$this->text( 'alerts_email', __( 'Send alerts to', 'doorman-ai' ), sprintf( __( 'Optional. Leave empty to use the admin email, %s.', 'doorman-ai' ), (string) get_option( 'admin_email' ) ) );
+		$this->checkbox( 'alerts_all_admins', __( 'All administrators', 'doorman-ai' ), __( 'Also email every administrator of this site', 'doorman-ai' ) );
+		echo '</table>';
+		echo '<h3>' . esc_html__( 'Spending limits', 'doorman-ai' ) . '</h3>';
+		echo '<table class="form-table" role="presentation">';
+		$this->number( 'daily_replies', __( 'Replies per day', 'doorman-ai' ), __( 'Chat and agent replies combined. After this, the assistant says it is done for the day.', 'doorman-ai' ) );
+		$this->number( 'max_reply_tokens', __( 'Longest reply (tokens)', 'doorman-ai' ), __( 'Caps what one chat or agent reply can cost. About 750 words per 1,000 tokens. 0 means no cap. With xAI, the assistant also reasons at low effort, since reasoning is billed too.', 'doorman-ai' ) );
+		$this->number( 'daily_voice', __( 'Voice calls per day', 'doorman-ai' ) );
+		$this->number( 'voice_minutes', __( 'Minutes per voice call', 'doorman-ai' ), __( 'The widget ends the call after this long.', 'doorman-ai' ) );
+		echo '</table></div>';
+		submit_button();
+		echo '</form>';
+	}
+
+	private function chatProviderLabel( string $id ): string {
+		return match ( $id ) {
+			ProviderCatalog::CHAT_XAI    => __( 'xAI (Grok)', 'doorman-ai' ),
+			ProviderCatalog::CHAT_OPENAI => __( 'OpenAI', 'doorman-ai' ),
+			ProviderCatalog::CHAT_CUSTOM => __( 'Custom OpenAI-compatible', 'doorman-ai' ),
+			default                      => $id,
+		};
+	}
+
+	private function tabBoot(): void {
+		$ids = wp_json_encode( self::TAB_IDS );
+		if ( ! is_string( $ids ) ) {
+			$ids = '["assistant","chat","requests","alerts"]';
+		}
+		echo '<style>
+.doorman-ai-js .doorman-ai-panel{display:none}
+html[data-doorman-tab="assistant"] .doorman-ai-panel-assistant,
+html[data-doorman-tab="chat"] .doorman-ai-panel-chat,
+html[data-doorman-tab="requests"] .doorman-ai-panel-requests,
+html[data-doorman-tab="alerts"] .doorman-ai-panel-alerts{display:block}
+.doorman-ai-js tr[data-voice-for]{display:none}
+.doorman-ai-js .doorman-voice.is-xai tr[data-voice-for="xai"],
+.doorman-ai-js .doorman-voice.is-deepgram tr[data-voice-for="deepgram"]{display:table-row}
+.doorman-ai-js .doorman-voice-only{display:none}
+.doorman-ai-js .doorman-voice.is-deepgram .doorman-voice-only-deepgram{display:block}
+.doorman-ai-js .doorman-chat.is-off .doorman-chat-config,
+.doorman-ai-js .doorman-voice.is-off .doorman-voice-config{display:none}
+.doorman-ai-js .doorman-custom{display:none}
+.doorman-ai-js tr.is-custom .doorman-custom{display:inline-block;margin-left:6px}
+.doorman-ai-settings .doorman-xai-warning{color:#b32d2e;font-weight:600}
+.doorman-ai-settings .nav-tab-wrapper{margin-top:1.2em}
+.doorman-ai-settings details.doorman-advanced{margin:0 0 1em}
+.doorman-ai-settings details.doorman-advanced summary{cursor:pointer}
+</style>';
+		echo '<script>';
+		echo 'document.documentElement.classList.add("doorman-ai-js");';
+		echo '(function(){var tabs=' . $ids . ';var hash=(location.hash||"").replace(/^#/,"");var query=new URLSearchParams(location.search).get("tab")||"";var pick=tabs.indexOf(hash)!==-1?hash:(tabs.indexOf(query)!==-1?query:"assistant");document.documentElement.setAttribute("data-doorman-tab",pick);})();';
+		echo '</script>';
+	}
+
+	/** @param array<string,string> $options */
+	private function preset( string $key, string $label, array $options, string $help = '', string $provider = '' ): void {
+		$current = (string) $this->plugin->setting( $key );
+		$match   = ProviderCatalog::match( $current, $options );
+		$name    = Plugin::OPTION;
+		$class   = 'doorman-preset' . ( ProviderCatalog::CUSTOM === $match['choice'] ? ' is-custom' : '' );
+		echo '<tr class="' . esc_attr( $class ) . '"' . ( '' !== $provider ? $this->voiceAttr( $provider ) : '' ) . '>';
+		echo '<th scope="row"><label for="fd-' . esc_attr( $key ) . '-choice">' . esc_html( $label ) . '</label></th><td>';
+		echo '<select id="fd-' . esc_attr( $key ) . '-choice" name="' . esc_attr( $name . '[' . $key . '_choice]' ) . '">';
+		foreach ( $options as $value => $text ) {
+			$value = (string) $value;
+			echo '<option value="' . esc_attr( $value ) . '"' . selected( $match['choice'], $value, false ) . '>' . esc_html( $text ) . '</option>';
+		}
+		echo '<option value="' . esc_attr( ProviderCatalog::CUSTOM ) . '"' . selected( $match['choice'], ProviderCatalog::CUSTOM, false ) . '>' . esc_html__( 'Custom…', 'doorman-ai' ) . '</option>';
+		echo '</select>';
+		echo '<input id="fd-' . esc_attr( $key ) . '-custom" type="text" class="regular-text doorman-custom" autocomplete="off" name="' . esc_attr( $name . '[' . $key . '_custom]' ) . '" value="' . esc_attr( $match['custom'] ) . '" placeholder="' . esc_attr__( 'Custom value', 'doorman-ai' ) . '">';
+		if ( '' !== $help ) {
+			echo '<p class="description">' . esc_html( $help ) . '</p>';
+		}
+		echo '</td></tr>';
+	}
+
+	private function chatKey( string $provider ): void {
+		$p    = $this->plugin;
+		$name = Plugin::OPTION;
+		$key  = (string) $p->setting( 'api_key' );
+		$copy = $this->keyCopy( $provider );
+		$chat = ProviderCatalog::chatProviders()[ $provider ] ?? ProviderCatalog::chatProviders()[ ProviderCatalog::CHAT_XAI ];
+		echo '<tr class="doorman-chat-config"><th scope="row"><label for="fd-key">' . esc_html__( 'API key', 'doorman-ai' ) . '</label></th><td>';
+		if ( null !== Plugin::apiKeyConstant() ) {
+			/* translators: %s: constant name */
+			echo '<p>' . esc_html( sprintf( __( 'Set in wp-config.php with %s.', 'doorman-ai' ), Plugin::apiKeyConstant() ) ) . '</p>';
+		} else {
+			echo '<input id="fd-key" type="password" class="regular-text" autocomplete="off" name="' . esc_attr( $name ) . '[api_key]" value="' . esc_attr( '' !== $key ? str_repeat( '•', 12 ) . substr( $key, -4 ) : '' ) . '">';
+			echo '<p class="description" id="fd-key-note"><span id="fd-key-before">' . esc_html( $copy['before'] ) . '</span>';
+			$hidden = '' === $chat['console'] ? ' hidden' : '';
+			echo '<a id="fd-key-console" href="' . esc_url( '' !== $chat['console'] ? $chat['console'] : 'https://console.x.ai/' ) . '" target="_blank"' . $hidden . '>' . esc_html( $chat['console_label'] ) . '</a>';
+			echo '<span id="fd-key-after">' . esc_html( $copy['after'] ) . '</span> ';
+			echo '<span id="fd-key-stored">' . esc_html__( 'It is stored in this site\'s database.', 'doorman-ai' ) . '</span></p>';
+			if ( '' !== $key ) {
+				echo '<label><input type="checkbox" name="' . esc_attr( $name ) . '[forget_key]" value="1"> ' . esc_html__( 'Remove the saved key', 'doorman-ai' ) . '</label>';
+			}
+		}
+		echo '</td></tr>';
+	}
+
+	private function settingsScript(): void {
+		$json = wp_json_encode( $this->scriptCatalog() );
+		if ( ! is_string( $json ) ) {
+			return;
+		}
+		echo '<script>var doormanAiCatalog = ' . $json . ";\n";
+		echo <<<'JS'
+( function () {
+	var catalog = window.doormanAiCatalog || doormanAiCatalog;
+	if ( ! catalog || ! catalog.chat ) { return; }
+
+	function normalize( url ) {
+		return String( url || '' ).trim().replace( /\/+$/, '' ).toLowerCase();
+	}
+	function isPresetBase( url ) {
+		var value = normalize( url );
+		return [ 'xai', 'openai' ].some( function ( id ) {
+			return catalog.chat[ id ] && normalize( catalog.chat[ id ].baseUrl ) === value;
+		} );
+	}
+	function syncCustom( select ) {
+		var row = select && select.closest ? select.closest( 'tr' ) : null;
+		if ( ! row ) { return; }
+		row.classList.toggle( 'is-custom', select.value === catalog.custom );
+	}
+	function fillSelect( select, models, selectedId ) {
+		if ( ! select ) { return; }
+		var row = select.closest( 'tr' );
+		var input = row ? row.querySelector( '.doorman-custom' ) : null;
+		while ( select.firstChild ) { select.removeChild( select.firstChild ); }
+		( models || [] ).forEach( function ( model ) {
+			var opt = document.createElement( 'option' );
+			opt.value = model.id;
+			opt.textContent = model.label;
+			select.appendChild( opt );
+		} );
+		var custom = document.createElement( 'option' );
+		custom.value = catalog.custom;
+		custom.textContent = catalog.customLabel || 'Custom…';
+		select.appendChild( custom );
+		var known = ( models || [] ).some( function ( model ) { return model.id === selectedId; } );
+		if ( known ) {
+			select.value = selectedId;
+		} else {
+			select.value = catalog.custom;
+			if ( input && selectedId && selectedId !== catalog.custom ) { input.value = selectedId; }
+		}
+		syncCustom( select );
+	}
+	function currentChoice( select ) {
+		if ( ! select ) { return ''; }
+		if ( select.value === catalog.custom ) {
+			var row = select.closest( 'tr' );
+			var input = row ? row.querySelector( '.doorman-custom' ) : null;
+			return input ? input.value : '';
+		}
+		return select.value;
+	}
+	function updateKeyNote( spec ) {
+		var before = document.getElementById( 'fd-key-before' );
+		var after = document.getElementById( 'fd-key-after' );
+		var link = document.getElementById( 'fd-key-console' );
+		if ( before ) { before.textContent = spec.keyBefore || ''; }
+		if ( after ) { after.textContent = spec.keyAfter || ''; }
+		if ( link ) {
+			if ( spec.console ) {
+				link.hidden = false;
+				link.href = spec.console;
+				link.textContent = spec.consoleLabel || spec.console;
+			} else {
+				link.hidden = true;
+			}
+		}
+	}
+	function updateXaiWarning() {
+		var warn = document.getElementById( 'fd-xai-base-warning' );
+		var base = document.getElementById( 'fd-base_url' );
+		if ( ! warn || ! base ) { return; }
+		warn.hidden = normalize( base.value ) === normalize( catalog.xaiBase );
+	}
+
+	var chatSelect = document.getElementById( 'fd-chat_provider' );
+	var baseInput = document.getElementById( 'fd-base_url' );
+	var modelSelect = document.getElementById( 'fd-model-choice' );
+	var advanced = document.getElementById( 'fd-chat-advanced' );
+	var remembered = chatSelect && chatSelect.value === 'custom' && baseInput ? baseInput.value : '';
+
+	function applyChatProvider() {
+		if ( ! chatSelect ) { return; }
+		var spec = catalog.chat[ chatSelect.value ] || catalog.chat.xai;
+		if ( chatSelect.value === 'custom' ) {
+			if ( baseInput && isPresetBase( baseInput.value ) && remembered ) { baseInput.value = remembered; }
+			if ( advanced ) { advanced.open = true; }
+			fillSelect( modelSelect, [], currentChoice( modelSelect ) );
+		} else {
+			if ( baseInput && ! isPresetBase( baseInput.value ) ) { remembered = baseInput.value; }
+			if ( baseInput ) { baseInput.value = spec.baseUrl; }
+			if ( advanced ) { advanced.open = false; }
+			fillSelect( modelSelect, spec.models, spec.defaultModel );
+		}
+		updateKeyNote( spec );
+		updateXaiWarning();
+	}
+	if ( chatSelect ) { chatSelect.addEventListener( 'change', applyChatProvider ); }
+	if ( baseInput ) {
+		baseInput.addEventListener( 'input', function () {
+			if ( chatSelect && chatSelect.value === 'custom' ) { remembered = baseInput.value; }
+			updateXaiWarning();
+		} );
+	}
+
+	var thinkSelect = document.getElementById( 'fd-deepgram_think_provider' );
+	var thinkModel = document.getElementById( 'fd-deepgram_think_model-choice' );
+	if ( thinkSelect ) {
+		thinkSelect.addEventListener( 'change', function () {
+			var spec = catalog.think[ thinkSelect.value ] || catalog.think.open_ai;
+			fillSelect( thinkModel, spec.models, spec.defaultModel );
+		} );
+	}
+
+	document.querySelectorAll( '.doorman-preset select' ).forEach( function ( select ) {
+		syncCustom( select );
+		select.addEventListener( 'change', function () { syncCustom( select ); } );
+	} );
+
+	function bindOff( boxId, selector ) {
+		var box = document.getElementById( boxId );
+		var root = document.querySelector( selector );
+		if ( ! box || ! root ) { return; }
+		var apply = function () { root.classList.toggle( 'is-off', ! box.checked ); };
+		box.addEventListener( 'change', apply );
+		apply();
+	}
+	bindOff( 'fd-chat_enabled', '.doorman-chat' );
+	bindOff( 'fd-voice_enabled', '.doorman-voice' );
+
+	var voiceSelect = document.getElementById( 'fd-voice_provider' );
+	var voiceRoot = document.querySelector( '.doorman-voice' );
+	function applyVoice() {
+		if ( ! voiceRoot ) { return; }
+		var deepgram = voiceSelect && voiceSelect.value === 'deepgram';
+		voiceRoot.classList.toggle( 'is-deepgram', !! deepgram );
+		voiceRoot.classList.toggle( 'is-xai', ! deepgram );
+		updateXaiWarning();
+	}
+	if ( voiceSelect ) { voiceSelect.addEventListener( 'change', applyVoice ); }
+	applyVoice();
+
+	var tabs = [ 'assistant', 'chat', 'requests', 'alerts' ];
+	var tabInput = document.getElementById( 'doorman-ai-tab-input' );
+	function showTab( id, updateUrl ) {
+		if ( tabs.indexOf( id ) === -1 ) { id = 'assistant'; }
+		document.documentElement.setAttribute( 'data-doorman-tab', id );
+		document.querySelectorAll( '#doorman-ai-tabs .nav-tab' ).forEach( function ( link ) {
+			var on = link.getAttribute( 'data-tab' ) === id;
+			link.classList.toggle( 'nav-tab-active', on );
+			if ( on ) { link.setAttribute( 'aria-current', 'page' ); }
+			else { link.removeAttribute( 'aria-current' ); }
+		} );
+		if ( tabInput ) { tabInput.value = id; }
+		if ( updateUrl && window.history && history.replaceState ) {
+			history.replaceState( null, '', location.pathname + location.search + '#' + id );
+		}
+	}
+	document.querySelectorAll( '#doorman-ai-tabs .nav-tab' ).forEach( function ( link ) {
+		link.addEventListener( 'click', function ( event ) {
+			event.preventDefault();
+			showTab( link.getAttribute( 'data-tab' ) || 'assistant', true );
+		} );
+	} );
+	showTab( document.documentElement.getAttribute( 'data-doorman-tab' ) || 'assistant', false );
+	updateXaiWarning();
+} )();
+JS;
+		echo '</script>';
+	}
+
 	// ---------------------------------------------------------------- page
 
 	public function page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		$p    = $this->plugin;
-		$name = Plugin::OPTION;
-		$key  = (string) $p->setting( 'api_key' );
 		?>
-		<div class="wrap">
+		<div class="wrap doorman-ai-settings">
 			<h1>Doorman.ai</h1>
 			<p><?php esc_html_e( 'A chat and voice assistant for your visitors, and a Personal Agent Protocol endpoint for their AI agents.', 'doorman-ai' ); ?></p>
 
@@ -157,167 +729,8 @@ final class Admin {
 				</tbody>
 			</table>
 
-			<form method="post" action="options.php">
-				<?php settings_fields( self::PAGE ); ?>
-				<h2><?php esc_html_e( 'AI provider', 'doorman-ai' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<tr>
-						<th scope="row"><label for="fd-key"><?php esc_html_e( 'API key', 'doorman-ai' ); ?></label></th>
-						<td>
-							<?php if ( null !== Plugin::apiKeyConstant() ) : ?>
-								<?php /* translators: %s: constant name */ ?>
-								<p><?php echo esc_html( sprintf( __( 'Set in wp-config.php with %s.', 'doorman-ai' ), Plugin::apiKeyConstant() ) ); ?></p>
-							<?php else : ?>
-								<input id="fd-key" type="password" class="regular-text" autocomplete="off" name="<?php echo esc_attr( $name ); ?>[api_key]" value="<?php echo esc_attr( '' !== $key ? str_repeat( '•', 12 ) . substr( $key, -4 ) : '' ); ?>">
-								<p class="description"><?php echo wp_kses( __( 'An xAI key from <a href="https://console.x.ai/" target="_blank">console.x.ai</a>, or a key for any OpenAI-style chat API. It powers chat. When Voice provider is xAI, it powers voice too. It is stored in this site\'s database.', 'doorman-ai' ), array( 'a' => array( 'href' => array(), 'target' => array() ) ) ); ?></p>
-								<?php if ( '' !== $key ) : ?>
-									<label><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[forget_key]" value="1"> <?php esc_html_e( 'Remove the saved key', 'doorman-ai' ); ?></label>
-								<?php endif; ?>
-							<?php endif; ?>
-						</td>
-					</tr>
-					<?php
-					$this->text( 'model', __( 'Chat model', 'doorman-ai' ) );
-					$this->text( 'base_url', __( 'API address', 'doorman-ai' ), __( 'Any provider with an OpenAI-style chat completions API works for chat. xAI voice needs https://api.x.ai/v1. Deepgram voice uses its own key and leaves chat on this address.', 'doorman-ai' ) );
-					?>
-				</table>
+			<?php $this->settingsForm(); ?>
 
-				<h2><?php esc_html_e( 'On your website', 'doorman-ai' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<?php
-					$this->checkbox( 'chat_enabled', __( 'Chat', 'doorman-ai' ), __( 'Show the chat assistant to visitors', 'doorman-ai' ) );
-					$this->checkbox( 'voice_enabled', __( 'Voice', 'doorman-ai' ), __( 'Let visitors talk to the assistant', 'doorman-ai' ) );
-					$this->checkbox( 'ask_link_text', __( 'Chat links', 'doorman-ai' ), __( 'When a #doorman-chat link has no question of its own, send its text as the visitor\'s first question. To give a link its own question, end it with #doorman-chat= and the question.', 'doorman-ai' ) );
-					$this->text( 'assistant_name', __( 'Assistant name', 'doorman-ai' ), __( 'Optional. Shown in the widget and to personal agents.', 'doorman-ai' ) );
-					$this->text( 'greeting', __( 'Greeting', 'doorman-ai' ), __( 'Optional first message in the widget. Deepgram also speaks it at the start of a voice call.', 'doorman-ai' ) );
-					$this->textarea( 'instructions', __( 'Instructions', 'doorman-ai' ), __( 'Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products.', 'doorman-ai' ) );
-					?>
-					<tr>
-						<th scope="row"><label for="fd-color"><?php esc_html_e( 'Color', 'doorman-ai' ); ?></label></th>
-						<td><input id="fd-color" type="color" name="<?php echo esc_attr( $name ); ?>[color]" value="<?php echo esc_attr( (string) $p->setting( 'color' ) ); ?>"></td>
-					</tr>
-					<?php
-					$this->select(
-						'widget_position',
-						__( 'Widget position', 'doorman-ai' ),
-						array(
-							'bottom-right'  => __( 'Bottom right', 'doorman-ai' ),
-							'bottom-left'   => __( 'Bottom left', 'doorman-ai' ),
-							'bottom-center' => __( 'Bottom center', 'doorman-ai' ),
-							'middle-right'  => __( 'Middle right', 'doorman-ai' ),
-							'middle-left'   => __( 'Middle left', 'doorman-ai' ),
-						),
-						__( 'Move it away from other chat bubbles, such as WhatsApp or live chat.', 'doorman-ai' )
-					);
-					$this->select(
-						'voice_provider',
-						__( 'Voice provider', 'doorman-ai' ),
-						array(
-							'xai'      => __( 'xAI', 'doorman-ai' ),
-							'deepgram' => __( 'Deepgram', 'doorman-ai' ),
-						),
-						__( 'xAI uses the API key and address above. Deepgram uses its own key for voice calls. Chat stays on the provider above either way.', 'doorman-ai' )
-					);
-					$this->text( 'voice_name', __( 'Voice', 'doorman-ai' ), '', 'xai' );
-					$this->text( 'voice_model', __( 'Voice model', 'doorman-ai' ), '', 'xai' );
-					?>
-					<?php $this->deepgramKey(); ?>
-					<?php
-					$this->text( 'deepgram_listen_model', __( 'Speech model', 'doorman-ai' ), __( 'Deepgram speech-to-text model. Default nova-3. A Flux model such as flux-general-en uses the v2 API.', 'doorman-ai' ), 'deepgram' );
-					$this->select(
-						'deepgram_think_provider',
-						__( 'Think provider', 'doorman-ai' ),
-						array(
-							'open_ai'   => __( 'OpenAI (Deepgram-managed)', 'doorman-ai' ),
-							'anthropic' => __( 'Anthropic (Deepgram-managed)', 'doorman-ai' ),
-							'google'    => __( 'Google (Deepgram-managed)', 'doorman-ai' ),
-							'groq'      => __( 'Groq (Deepgram-managed)', 'doorman-ai' ),
-							'nvidia'    => __( 'NVIDIA (Deepgram-managed)', 'doorman-ai' ),
-							'deepgram'  => __( 'Deepgram', 'doorman-ai' ),
-						),
-						__( 'Who answers during the call. Managed providers are billed to your Deepgram account.', 'doorman-ai' ),
-						'deepgram'
-					);
-					$this->text( 'deepgram_think_model', __( 'Think model', 'doorman-ai' ), __( 'Model name for the think provider. Default gpt-4o-mini.', 'doorman-ai' ), 'deepgram' );
-					$this->text( 'deepgram_speak_model', __( 'Speak voice', 'doorman-ai' ), __( 'Deepgram text-to-speech voice. Default aura-2-thalia-en. A Flux voice such as flux-kit-en uses the v2 API.', 'doorman-ai' ), 'deepgram' );
-					$this->select(
-						'deepgram_region',
-						__( 'Voice region', 'doorman-ai' ),
-						array(
-							''   => __( 'Global', 'doorman-ai' ),
-							'us' => __( 'United States', 'doorman-ai' ),
-							'eu' => __( 'European Union', 'doorman-ai' ),
-							'au' => __( 'Australia', 'doorman-ai' ),
-							'in' => __( 'India', 'doorman-ai' ),
-						),
-						__( 'Where the voice call is processed. Global is wss://agent.deepgram.com.', 'doorman-ai' ),
-						'deepgram'
-					);
-					$this->text( 'deepgram_think_endpoint', __( 'Custom model address', 'doorman-ai' ), __( 'Optional. Leave empty to use the managed model above. If you paste an address, Deepgram calls it without your chat API key. Use a managed model when the address needs that key. A Deepgram think provider ignores this address.', 'doorman-ai' ), 'deepgram' );
-					?>
-				</table>
-				<script>
-				( function () {
-					var sel = document.getElementById( 'fd-voice_provider' );
-					if ( ! sel ) { return; }
-					var rows = document.querySelectorAll( '[data-voice-for]' );
-					var apply = function () {
-						var provider = sel.value === 'deepgram' ? 'deepgram' : 'xai';
-						rows.forEach( function ( row ) {
-							row.style.display = row.getAttribute( 'data-voice-for' ) === provider ? '' : 'none';
-						} );
-					};
-					sel.addEventListener( 'change', apply );
-					apply();
-				} )();
-				</script>
-
-				<h2><?php esc_html_e( 'Requests from visitors', 'doorman-ai' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<?php
-					$this->checkbox( 'requests_enabled', __( 'Take requests', 'doorman-ai' ), __( 'In the chat, the assistant can take a visitor\'s request, such as booking a consultation, and email it to you. It asks for their details, reads them back, and sends only once they confirm. It never books or promises anything.', 'doorman-ai' ) );
-					/* translators: %s: the site's admin email address */
-					$this->text( 'requests_email', __( 'Send requests to', 'doorman-ai' ), sprintf( __( 'Optional. Leave empty to use the admin email, %s. Requests are also listed at the bottom of this page, in case an email doesn\'t arrive.', 'doorman-ai' ), (string) get_option( 'admin_email' ) ) );
-					$this->textarea( 'requests_ask', __( 'What to ask for', 'doorman-ai' ), __( 'Optional. Besides a name and an email or phone, which the assistant always asks for. For example: what the consultation is for, in person or online, and preferred days and times.', 'doorman-ai' ), 2 );
-					?>
-				</table>
-
-				<h2><?php esc_html_e( 'Alerts', 'doorman-ai' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<?php
-					$this->checkbox( 'alerts_enabled', __( 'Email alerts', 'doorman-ai' ), __( 'Email me when the assistant stops answering because of the AI provider, such as when the account runs out of credit or the key is refused, and again when it answers again. At most one email per problem every 6 hours. A notice also shows on every wp-admin screen while it lasts, and alerts are listed at the bottom of this page.', 'doorman-ai' ) );
-					/* translators: %s: the site's admin email address */
-					$this->text( 'alerts_email', __( 'Send alerts to', 'doorman-ai' ), sprintf( __( 'Optional. Leave empty to use the admin email, %s.', 'doorman-ai' ), (string) get_option( 'admin_email' ) ) );
-					$this->checkbox( 'alerts_all_admins', __( 'All administrators', 'doorman-ai' ), __( 'Also email every administrator of this site', 'doorman-ai' ) );
-					?>
-				</table>
-
-				<h2><?php esc_html_e( 'For personal AI agents', 'doorman-ai' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<?php
-					$this->checkbox( 'agents_enabled', __( 'Personal Agent Protocol', 'doorman-ai' ), __( 'Let people\'s AI agents find this site and ask its assistant questions', 'doorman-ai' ) );
-					$this->checkbox( 'signin_enabled', __( 'Account sign-in', 'doorman-ai' ), \DoormanAi\WordPress\WpAccounts::shop()
-						? __( 'Let visitors connect their AI agent to their account, so the assistant can look up their own orders. Read-only: agents can\'t change or place orders.', 'doorman-ai' )
-						: __( 'Let visitors connect their AI agent to their account, so the assistant can answer questions about it. Read-only.', 'doorman-ai' ) );
-					$this->textarea( 'description', __( 'What the assistant can help with', 'doorman-ai' ), __( 'Optional. Personal agents read this to decide whether to ask. Published in poppy.json.', 'doorman-ai' ), 2 );
-					$this->textarea( 'no_person', __( 'When an agent asks for a person', 'doorman-ai' ), __( 'Optional. No live handoff yet, so the assistant says this instead. Add how to reach you and when.', 'doorman-ai' ), 2 );
-					$this->textarea( 'blocked_agents', __( 'Blocked agents', 'doorman-ai' ), __( 'One host per line, such as agent.example. Requests from these personal agents are refused.', 'doorman-ai' ), 2 );
-					?>
-				</table>
-
-				<?php $this->capabilities(); ?>
-
-				<h2><?php esc_html_e( 'Spending limits', 'doorman-ai' ); ?></h2>
-				<table class="form-table" role="presentation">
-					<?php
-					$this->number( 'daily_replies', __( 'Replies per day', 'doorman-ai' ), __( 'Chat and agent replies combined. After this, the assistant says it is done for the day.', 'doorman-ai' ) );
-					$this->number( 'max_reply_tokens', __( 'Longest reply (tokens)', 'doorman-ai' ), __( 'Caps what one chat or agent reply can cost. About 750 words per 1,000 tokens. 0 means no cap. With xAI, the assistant also reasons at low effort, since reasoning is billed too.', 'doorman-ai' ) );
-					$this->number( 'daily_voice', __( 'Voice calls per day', 'doorman-ai' ) );
-					$this->number( 'voice_minutes', __( 'Minutes per voice call', 'doorman-ai' ), __( 'The widget ends the call after this long.', 'doorman-ai' ) );
-					?>
-				</table>
-				<?php submit_button(); ?>
-			</form>
 
 			<?php $this->visitorRequests(); ?>
 
@@ -333,6 +746,7 @@ final class Admin {
 			<?php $this->conversations(); ?>
 		</div>
 		<?php
+		$this->settingsScript();
 	}
 
 	/** @return array<int,array{0:bool,1:string,2:string}> */
@@ -651,13 +1065,9 @@ final class Admin {
 		return array( true, $label, esc_html( (string) $check['message'] ) );
 	}
 
-	/** Hides a settings row unless this voice provider is selected. */
+	/** Marks a settings row so the voice-provider script can show it. No-JS leaves every row visible. */
 	private function voiceAttr( string $provider ): string {
-		$attr = ' data-voice-for="' . esc_attr( $provider ) . '"';
-		if ( $provider !== $this->plugin->voiceProvider() ) {
-			$attr .= ' style="display:none"';
-		}
-		return $attr;
+		return ' data-voice-for="' . esc_attr( $provider ) . '"';
 	}
 
 	private function text( string $key, string $label, string $help = '', string $provider = '' ): void {
@@ -782,7 +1192,7 @@ final class Admin {
 
 	private function checkbox( string $key, string $label, string $text ): void {
 		printf(
-			'<tr><th scope="row">%2$s</th><td><label><input type="checkbox" name="%3$s[%1$s]" value="1" %4$s> %5$s</label></td></tr>',
+			'<tr><th scope="row">%2$s</th><td><label><input id="fd-%1$s" type="checkbox" name="%3$s[%1$s]" value="1" %4$s> %5$s</label></td></tr>',
 			esc_attr( $key ),
 			esc_html( $label ),
 			esc_attr( Plugin::OPTION ),
