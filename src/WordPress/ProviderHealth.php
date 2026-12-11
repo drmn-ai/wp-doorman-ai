@@ -30,6 +30,8 @@ final class ProviderHealth {
 	 */
 	public const NOTED   = 'doorman_ai_alert_mail_noted_';
 	public const UP_CLAIM = 'doorman_ai_alert_mail_up_';
+	/** A voice-only outage closed because voice was turned off, waiting for voice to work again. */
+	private const RECOVERY = 'doorman_ai_voice_recovery';
 
 	/** Passing failures (rate limits, 5xx, timeouts) count as broken after this many in a row. */
 	public const STREAK = 3;
@@ -185,6 +187,7 @@ final class ProviderHealth {
 		$cap   = self::capability( $channel );
 		$state = $this->state();
 		if ( ! $state['broken'] && 0 === $state['streak'] && empty( $state['scoped'][ $cap ] ) ) {
+			$this->finishDeferredRecovery( $channel );
 			return;
 		}
 		$was     = null;
@@ -224,11 +227,27 @@ final class ProviderHealth {
 			},
 			$written
 		);
-		if ( ! $cleared || ! $written ) {
+		if ( ! $cleared || ! $written || ! is_array( $was ) ) {
 			return;
 		}
 		if ( ! $was['broken'] ) {
-			return; // A passing failure that never reached the threshold.
+			// A passing failure that never reached the threshold. Voice may still owe a recovery.
+			$this->finishDeferredRecovery( $channel );
+			return;
+		}
+		$this->dropDeferredRecovery();
+		$this->completeOutage( $was, $channel );
+	}
+
+	/**
+	 * Writes the recovery log and, when the down email already went out, the one recovery email.
+	 * claimUp() lets only one sender win, including the down email if it finishes late.
+	 *
+	 * @param array<string,mixed> $was The outage as it stood when it ended.
+	 */
+	private function completeOutage( array $was, string $channel ): void {
+		if ( empty( $was['broken'] ) ) {
+			return;
 		}
 		// The hourly check stays scheduled: a newer outage may already count on it, and it does
 		// nothing once the provider answers.
@@ -319,8 +338,9 @@ final class ProviderHealth {
 
 	/**
 	 * A Deepgram voice outage can open with no chat key. Turning voice off then has nothing
-	 * to ask, so the outage is closed here instead of waiting for a chat recovery.
-	 * A site that still has a chat key keeps the outage until chat answers.
+	 * to ask, so the notice is cleared here. The recovery log and email wait until voice works
+	 * again, on the same path as any other recovery. A site that still has a chat key keeps the
+	 * outage until chat answers.
 	 */
 	private function retireUnusedVoice(): void {
 		$state = $this->state();
@@ -332,19 +352,45 @@ final class ProviderHealth {
 		) ) {
 			return;
 		}
+		$was = null;
 		$this->change(
-			function ( array $state ): ?array {
+			function ( array $state ) use ( &$was ): ?array {
 				if ( ! $state['broken'] || ! in_array( 'voice', $state['caps'], true ) || in_array( 'text', $state['caps'], true ) ) {
 					return null;
 				}
+				$was = $state;
 				$state['caps']   = array();
 				$state['scoped'] = array();
 				$state['streak'] = 0;
 				$state['broken'] = false;
 				return $state;
-			}
+			},
+			$written
 		);
+		if ( ! $written || ! is_array( $was ) || empty( $was['broken'] ) ) {
+			return;
+		}
 		delete_transient( 'doorman_ai_provider_check' );
+		update_option( self::RECOVERY, $was, false );
+	}
+
+	/** Sends the recovery that was held when voice was turned off, once something answers again. */
+	private function finishDeferredRecovery( string $channel ): void {
+		$pending = get_option( self::RECOVERY );
+		if ( ! is_array( $pending ) || empty( $pending['since'] ) ) {
+			return;
+		}
+		delete_option( self::RECOVERY );
+		if ( $this->broken() ) {
+			return;
+		}
+		$pending['broken'] = true;
+		$this->completeOutage( $pending, $channel );
+	}
+
+	/** A newer outage has its own recovery, so the one held for a retired voice outage is dropped. */
+	private function dropDeferredRecovery(): void {
+		delete_option( self::RECOVERY );
 	}
 
 	/**
@@ -397,6 +443,7 @@ final class ProviderHealth {
 		if ( Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() ) {
 			return $this->deepgramToken();
 		}
+		$identity = $this->actingVoiceIdentity();
 		$base     = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
 		$response = $this->plugin->http()->postJson(
 			$base . '/realtime/client_secrets',
@@ -405,6 +452,9 @@ final class ProviderHealth {
 			15
 		);
 		$token = Voice::xaiToken( is_array( $response ) ? $response : null );
+		if ( ! self::voiceResultApplies( $identity, $this->voiceResultIdentity() ) ) {
+			return $token;
+		}
 		if ( null === $token ) {
 			$this->failed( new ProviderError( is_array( $response ) ? ( $response['status'] ?? null ) : null, is_array( $response ) ? (string) ( $response['body'] ?? '' ) : '', (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
 			return null;
@@ -417,8 +467,9 @@ final class ProviderHealth {
 	 * Mints a Deepgram JWT. The API key stays in the Token header of this server-side request.
 	 */
 	private function deepgramToken(): ?string {
-		$mark = $this->voiceKeyMark();
-		$key  = trim( (string) $this->plugin->setting( 'deepgram_api_key' ) );
+		$mark     = $this->voiceKeyMark();
+		$identity = $this->actingVoiceIdentity();
+		$key      = trim( (string) $this->plugin->setting( 'deepgram_api_key' ) );
 		if ( '' === $key ) {
 			$this->failed( new ProviderError( 401, 'No Deepgram API key', 'api.deepgram.com' ), 'voice' );
 			$this->rememberVoiceCheck( false, __( 'Deepgram did not grant a voice token. No Deepgram API key is set.', 'doorman-ai' ), $mark );
@@ -427,6 +478,9 @@ final class ProviderHealth {
 		$request  = Voice::grantRequest( $key );
 		$response = $this->plugin->http()->postJson( $request['url'], $request['headers'], $request['body'], 15 );
 		$token    = Voice::grantToken( is_array( $response ) ? $response : null );
+		if ( ! self::voiceResultApplies( $identity, $this->voiceResultIdentity() ) ) {
+			return $token;
+		}
 		if ( null === $token ) {
 			$this->failed( new ProviderError( is_array( $response ) ? ( $response['status'] ?? null ) : null, is_array( $response ) ? (string) ( $response['body'] ?? '' ) : '', 'api.deepgram.com' ), 'voice' );
 			$state = $this->state();
@@ -444,6 +498,53 @@ final class ProviderHealth {
 		$this->succeeded( 'voice' );
 		$this->rememberVoiceCheck( true, __( 'Deepgram granted a short-lived voice token. Visitors can talk to the assistant.', 'doorman-ai' ), $mark );
 		return $token;
+	}
+
+	/**
+	 * The voice configuration this request is using. Compared with a fresh database read after
+	 * the token request, so a result cannot clear an outage opened by the provider that replaced it.
+	 */
+	private function actingVoiceIdentity(): string {
+		$provider = $this->plugin->voiceProvider();
+		$enabled  = (bool) $this->plugin->setting( 'voice_enabled' );
+		if ( Voice::PROVIDER_DEEPGRAM === $provider ) {
+			return self::voiceIdentity( $provider, $enabled, (string) $this->plugin->setting( 'deepgram_api_key' ) );
+		}
+		$host = (string) wp_parse_url( (string) $this->plugin->setting( 'base_url' ), PHP_URL_HOST );
+		return self::voiceIdentity( $provider, $enabled, (string) $this->plugin->setting( 'api_key' ), $host );
+	}
+
+	/** The voice configuration saved now, read past this request's settings cache. */
+	private function voiceResultIdentity(): string {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$raw      = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Plugin::OPTION ) );
+		$stored   = is_string( $raw ) ? maybe_unserialize( $raw ) : array();
+		$settings = array_merge( Plugin::defaults(), is_array( $stored ) ? $stored : array() );
+		$provider = Voice::provider( (string) ( $settings['voice_provider'] ?? '' ) );
+		$enabled  = ! empty( $settings['voice_enabled'] );
+		if ( Voice::PROVIDER_DEEPGRAM === $provider ) {
+			$secret = null !== Voice::constantName() ? (string) constant( Voice::constantName() ) : (string) ( $settings['deepgram_api_key'] ?? '' );
+			return self::voiceIdentity( $provider, $enabled, $secret );
+		}
+		$secret = null !== Plugin::apiKeyConstant() ? (string) constant( Plugin::apiKeyConstant() ) : (string) ( $settings['api_key'] ?? '' );
+		$host   = (string) wp_parse_url( (string) ( $settings['base_url'] ?? '' ), PHP_URL_HOST );
+		return self::voiceIdentity( $provider, $enabled, $secret, $host );
+	}
+
+	/** Identifies a voice configuration. The secret is hashed and is not recoverable from the result. */
+	public static function voiceIdentity( string $provider, bool $enabled, string $secret, string $host = '' ): string {
+		$provider = Voice::provider( $provider );
+		$id       = $provider . '|' . ( $enabled ? '1' : '0' ) . '|' . hash( 'sha256', $secret );
+		if ( Voice::PROVIDER_DEEPGRAM !== $provider ) {
+			$id .= '|' . strtolower( $host );
+		}
+		return $id;
+	}
+
+	/** A token result counts only for the configuration that requested it. */
+	private static function voiceResultApplies( string $before, string $after ): bool {
+		return '' !== $before && hash_equals( $before, $after );
 	}
 
 	/** A hash of the Deepgram key, so a cached grant verdict is not reused for a different key. */

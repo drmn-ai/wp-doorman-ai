@@ -36,3 +36,17 @@ check( ! $retired( true, '', true, array( 'voice' ) ), 'voice that is still offe
 check( ! $retired( false, 'chat-key', true, array( 'voice' ) ), 'a chat key is left for the chat check to recover' );
 check( ! $retired( false, '', true, array( 'text', 'voice' ) ), 'a chat outage stays when voice is only part of it' );
 check( ! $retired( false, '', false, array( 'voice' ) ), 'a healthy assistant has nothing to retire' );
+
+$deepgram = ProviderHealth::voiceIdentity( Voice::PROVIDER_DEEPGRAM, true, 'dg-key' );
+check( $deepgram === ProviderHealth::voiceIdentity( 'deepgram', true, 'dg-key', 'api.x.ai' ), 'a Deepgram identity ignores the chat host' );
+check( $deepgram !== ProviderHealth::voiceIdentity( Voice::PROVIDER_DEEPGRAM, true, 'other-key' ), 'a different Deepgram key is a different voice configuration' );
+check( $deepgram !== ProviderHealth::voiceIdentity( Voice::PROVIDER_DEEPGRAM, false, 'dg-key' ), 'turning voice off changes the voice configuration' );
+$xai = ProviderHealth::voiceIdentity( Voice::PROVIDER_XAI, true, 'chat-key', 'api.x.ai' );
+check( $xai !== $deepgram, 'switching voice provider changes the configuration a token result belongs to' );
+check( $xai !== ProviderHealth::voiceIdentity( Voice::PROVIDER_XAI, true, 'chat-key', 'example.com' ), 'an xAI voice result is tied to the API host' );
+check( ! str_contains( $deepgram, 'dg-key' ) && ! str_contains( $xai, 'chat-key' ), 'a voice identity does not contain the key' );
+
+$applies = new ReflectionMethod( ProviderHealth::class, 'voiceResultApplies' );
+$applies->setAccessible( true );
+check( (bool) $applies->invoke( null, $deepgram, $deepgram ), 'a token result still applies to the configuration that requested it' );
+check( ! (bool) $applies->invoke( null, $deepgram, $xai ), 'a token result does not apply after the voice provider changes' );
