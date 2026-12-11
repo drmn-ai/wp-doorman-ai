@@ -219,7 +219,13 @@ final class LeadCapture extends PluginCapability {
 			 *
 			 * @param array{name:string,email:string,summary:string,page:string,channel:string,id:int} $clean
 			 */
-			do_action( 'doorman_ai_lead_captured', $clean );
+			try {
+				do_action( 'doorman_ai_lead_captured', $clean );
+			} catch ( \Throwable $e ) {
+				// The row is already stored. A listener must not skip forwarding or the success result.
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				error_log( 'Doorman.ai: a doorman_ai_lead_captured listener failed: ' . $e->getMessage() );
+			}
 			$forward = $clean;
 			$this->plugin->defer( function () use ( $forward ): void {
 				$this->forward( $forward );

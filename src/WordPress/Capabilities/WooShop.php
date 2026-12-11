@@ -304,6 +304,14 @@ final class WooShop extends PluginCapability {
 			}
 			$attributes = $child->get_variation_attributes();
 		}
+		// The same filter the storefront add-to-cart handler runs, so a shop rule there still applies.
+		$passed = apply_filters( 'woocommerce_add_to_cart_validation', true, $productId, $quantity, $variationId, $attributes );
+		if ( ! $passed ) {
+			return array(
+				'ok'      => false,
+				'message' => __( 'That product could not be added to the cart.', 'doorman-ai' ),
+			);
+		}
 		$added = $cart->add_to_cart( $productId, $quantity, $variationId, $attributes );
 		if ( ! $added ) {
 			return array(
