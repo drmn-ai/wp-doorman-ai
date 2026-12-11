@@ -6,8 +6,12 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 plugin_src="$(cd "$1" && pwd)" server_src="$(cd "$2" && pwd)"
 t="$(mktemp -d)"
-export GIT_REMOTE_BASE="$t/remotes/" DRY_RUN=1 PATH="$t/bin:$PATH"
-mkdir -p "$t/remotes/drmn-ai" "$t/bin"
+export GIT_REMOTE_BASE="$t/remotes/" DRY_RUN=1 PATH="$t/bin:$PATH" FAKE_GH="$t/gh"
+mkdir -p "$t/remotes/drmn-ai" "$t/bin" "$FAKE_GH"
+# Stand-in for `gh api` (the contributor agreement checks): no held pull requests unless a test adds one.
+cp "$here/../cla/fake-gh" "$t/bin/gh"
+held_list="$FAKE_GH/repos_drmn-ai_wp-doorman-ai_pulls_state_closed_per_page_100.json"
+echo '[]' >"$held_list"
 git clone -q --bare "$plugin_src" "$t/remotes/drmn-ai/wp-doorman-ai.git"
 git clone -q --bare "$server_src" "$t/remotes/drmn-ai/doorman-server.git"
 # The plugin's main as GitHub has it, not the local branch.
@@ -55,6 +59,13 @@ fixture() { # fixture <number> <head-ref> <files...>
 	shift 2
 	printf '%s\n' "$@" >"$d/files.txt"
 	echo "diff --git a/x b/x" >"$d/source.diff"
+	echo "$d"
+}
+unsigned_fixture() { # unsigned_fixture <number> <files...>: a merged pull request from someone who hasn't signed
+	local d
+	d="$(fixture "$1" outsider/feature "${@:2}" | tail -n 1)"
+	jq '.user = {login: "outsider", id: 4242}' "$d/pr.json" >"$d/pr.tmp" && mv "$d/pr.tmp" "$d/pr.json"
+	echo '[{"author": {"login": "outsider", "id": 4242}, "commit": {"author": {"name": "Outsider", "email": "o@example.com"}}}]' >"$d/commits.json"
 	echo "$d"
 }
 pass=0 fail=0
@@ -116,6 +127,16 @@ check "port: a sync pull request is never ported back" 0 "opened by this sync" \
 check "port: a widget-only change is left to the widget sync" 0 "nothing to port" \
 	env FAKE_CLAUDE=ts PORT_FIXTURE_DIR="$(fixture 107 claude/x assets/widget.js)" \
 	"$here/port.sh" to-server 107 "$t/plugin" "$t/server"
+fresh
+check "port: a change from someone who hasn't signed the contributor agreement is held" 0 "hasn't signed the contributor agreement" \
+	env FAKE_CLAUDE=ts PORT_FIXTURE_DIR="$(unsigned_fixture 108 src/Core/ChatBrain.php)" \
+	"$here/port.sh" to-server 108 "$t/plugin" "$t/server"
+branch_exists doorman-server port/plugin-pr-108 && echo "     FAIL: port/plugin-pr-108 was pushed"
+echo '[{"number": 108, "merged_at": "x", "labels": [{"name": "cla-hold"}]}]' >"$held_list"
+echo '[{"filename": "assets/widget.js"}]' >"$FAKE_GH/repos_drmn-ai_wp-doorman-ai_pulls_108_files.json"
+check "widget: a held widget change waits for the signature" 0 "Widget files not synced: #108" \
+	"$here/widget.sh" to-server "$t/plugin" "$t/server"
+echo '[]' >"$held_list"
 fresh
 check "port: a server change becomes a plugin pull request" 0 "ported, pull request" \
 	env FAKE_CLAUDE=phpport PORT_FIXTURE_DIR="$(fixture 7 feature/x src/core/brain.ts)" \

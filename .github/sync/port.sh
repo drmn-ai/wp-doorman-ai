@@ -5,6 +5,7 @@
 # request there for review. Nothing is merged. Skips the pull request when:
 #   - it isn't merged, or it came from a sync/ or port/ branch (this sync's own pull requests),
 #   - it has the no-port label,
+#   - (to the server) someone on it hasn't signed CLA.md: it's labeled cla-hold instead (see ../cla/README.md),
 #   - it only touched files that never port (widget files, CI, docs, vendored libraries),
 #   - a port/ branch for it already exists in the other repository,
 #   - Claude decides nothing in it applies to the other repository (the reason goes to the run summary).
@@ -65,6 +66,21 @@ fi
 if jq -e '.labels | any(.name == "no-port")' "$meta" >/dev/null; then
 	summary "#$number: labeled no-port, so not ported."
 	exit 0
+fi
+# GPL code from the plugin moves to the Apache-licensed server only when its authors signed CLA.md.
+if [[ "$direction" == to-server ]]; then
+	cla_status=0
+	if [[ -n "$fixture" ]]; then
+		CLA_REPO=$PLUGIN_REPO "$here/../cla/cla.sh" guard "$number" "$meta" "$fixture/commits.json" || cla_status=$?
+	else
+		CLA_REPO=$PLUGIN_REPO "$here/../cla/cla.sh" guard "$number" || cla_status=$?
+	fi
+	if [[ "$cla_status" == 3 ]]; then
+		exit 0
+	elif [[ "$cla_status" != 0 ]]; then
+		summary "#$number: not ported, because the contributor agreement check failed. See the run log."
+		exit 1
+	fi
 fi
 
 if [[ -n "$fixture" ]]; then

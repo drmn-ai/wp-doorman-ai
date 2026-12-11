@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Stand-in for `gh api` in the offline tests. Reads answers from $FAKE_GH/<path>.json, where the path's
+# / ? & = become _, and appends every write to $FAKE_GH/writes.log instead of sending it.
+[[ "${1:-}" == api ]] || { echo "fake gh: only 'gh api' is supported" >&2; exit 1; }
+shift
+method=GET jq_expr="" path="" fields=()
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	-X) method=$2; shift 2 ;;
+	--jq) jq_expr=$2; shift 2 ;;
+	-f | -F) fields+=("$2"); shift 2 ;;
+	-H) shift 2 ;;
+	--paginate) shift ;;
+	*) path=$1; shift ;;
+	esac
+done
+key="$(sed 's|[/?&=]|_|g' <<<"$path")"
+if [[ "$method" == GET ]]; then
+	file="$FAKE_GH/$key.json"
+	[[ -f "$file" ]] || { echo "fake gh: no answer for GET $path" >&2; exit 1; }
+	if [[ -n "$jq_expr" ]]; then jq -r "$jq_expr" "$file"; else cat "$file"; fi
+	exit 0
+fi
+{
+	echo "$method $path"
+	for field in "${fields[@]}"; do
+		value="${field#*=}"
+		if [[ "$value" == @* ]]; then value="$(cat "${value#@}")"; fi
+		printf '  %s=%s\n' "${field%%=*}" "$value"
+	done
+} >>"$FAKE_GH/writes.log"
+echo '{}'

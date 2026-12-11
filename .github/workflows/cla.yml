@@ -1,0 +1,59 @@
+name: Contributor agreement
+
+# Checks that everyone on a pull request has signed CLA.md once, and records a signature when someone
+# comments the signing phrase. Signatures are kept in signatures.json on this repository's cla-signatures
+# branch; no outside service is involved. Details: .github/cla/README.md.
+#
+# pull_request_target runs this repository's own copy of the scripts (from main) and never checks out the
+# pull request's code, so a pull request can't change what this check does.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write # push signatures to the cla-signatures branch
+  pull-requests: write
+  issues: write # comment, and take the cla-hold label off
+  statuses: write # the "Contributor agreement" status
+
+jobs:
+  cla:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request && github.event.comment.user.type != 'Bot' &&
+       contains(github.event.comment.body, 'Contributor License Agreement'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # This repository stores Git objects as SHA-256, which actions/checkout can't fetch.
+      - name: Get the scripts from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+          git init -q --object-format=sha256 -b main scripts
+          git -C scripts -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main
+          git -C scripts checkout -q --detach FETCH_HEAD
+
+      - name: Check the pull request
+        if: ${{ github.event_name == 'pull_request_target' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/.github/cla/cla.sh check "$PR"
+
+      - name: Record a signature
+        if: ${{ github.event_name == 'issue_comment' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+          COMMENTER_ID: ${{ github.event.comment.user.id }}
+          COMMENT_URL: ${{ github.event.comment.html_url }}
+        run: scripts/.github/cla/cla.sh sign "$PR"

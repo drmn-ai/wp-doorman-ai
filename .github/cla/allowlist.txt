@@ -1,0 +1,15 @@
+# People and commit emails that never need to sign the contributor agreement (CLA.md).
+# One GitHub login or commit email per line; case doesn't matter. Logins ending in [bot] are always exempt.
+
+# The project's copyright holder.
+arnaudbud
+arnaudbud@users.noreply.github.com
+
+# Commits Claude Code makes. The pull request's author still has to sign (or be exempt) for those commits.
+noreply@anthropic.com
+
+# Commits the Doorman sync app makes when it ports doorman-server changes here.
+doorman-sync@users.noreply.github.com
+
+# Merge commits GitHub makes.
+noreply@github.com
