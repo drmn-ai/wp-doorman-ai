@@ -353,7 +353,10 @@ final class LeadCapture extends PluginCapability {
 					self::csv( (string) ( $row['page'] ?? '' ) ),
 					self::csv( (string) ( $row['channel'] ?? '' ) ),
 					'1' === (string) ( $row['mailed'] ?? '' ) ? 'yes' : 'no',
-				)
+				),
+				',',
+				'"',
+				''
 			);
 		}
 		fclose( $out );
@@ -413,7 +416,11 @@ final class LeadCapture extends PluginCapability {
 	 * @param array{name:string,email:string,summary:string,page:string,channel:string,id?:int} $lead
 	 */
 	private function forward( array $lead ): void {
-		$this->webhook( $lead );
+		try {
+			$this->webhook( $lead );
+		} catch ( \Throwable $e ) {
+			// A webhook failure must not skip the form integrations below.
+		}
 		$hooks = array(
 			'cf7'     => 'doorman_ai_lead_forward_contact_form_7',
 			'wpforms' => 'doorman_ai_lead_forward_wpforms',
