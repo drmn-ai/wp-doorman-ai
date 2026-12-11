@@ -37,6 +37,8 @@ See https://x.ai for xAI's terms of service and privacy policy, and https://deep
 
 When a personal agent contacts your site, the plugin fetches that agent's public identity document and keys from the address the agent gives, to verify its requests.
 
+To look for a new version of this plugin, the site asks https://api.github.com/repos/drmn-ai/wp-doorman-ai/releases/latest and, when you update, downloads doorman-ai.zip from that GitHub release. The request sends the plugin version and your site address in the User-Agent. It does not send API keys, visitor conversations, or account data. See https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement for GitHub's privacy statement.
+
 When a customer connects their AI agent to their account, the assistant's replies to that agent are written with the customer's name, email address, and recent orders, which are sent to your AI provider with the question. That account context is sent only for a customer who connected an agent. A visitor who has not connected an agent can still check one order in the chat or on a voice call, with Deeper WooCommerce, by giving its number and the billing email. A successful check sends a limited summary (the items, total, shipping summary, and tracking) to the provider that is answering, including Deepgram when that is the voice provider. It does not include the billing email, phone, or street address.
 
 == Connecting an AI agent to an account ==

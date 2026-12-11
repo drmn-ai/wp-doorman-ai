@@ -44,7 +44,7 @@ WordPress then opens **Settings → Doorman.ai**. You can also reach that page f
 
 On activation the plugin creates its database tables and schedules a daily cleanup job.
 
-**Updating.** Upload the newer zip the same way. WordPress notices the plugin is already installed and offers **Replace current with uploaded**. Your settings, tables, and connected agents are kept, and the plugin repairs or updates its tables on its own after an update.
+**Updating.** After installation, WordPress checks GitHub Releases for a newer `doorman-ai.zip` on its own. A new version appears on Plugins and on Dashboard → Updates. Update there with one click, or turn on **Enable auto-updates** for Doorman.ai. That uses WordPress's background updates, which run during WP-Cron, including when nobody is in the dashboard. You can still upload a newer zip the same way. WordPress notices the plugin is already installed and offers **Replace current with uploaded**. Your settings, tables, and connected agents are kept, and the plugin repairs or updates its tables on its own after an update.
 
 **Coming from Open Concierge.** Doorman.ai is the new name of Open Concierge. Doorman.ai stays idle while Open Concierge is active. Deactivate Open Concierge, and Doorman.ai copies its settings and takes over its conversation log. Then check **Settings → Doorman.ai** and delete Open Concierge.
 

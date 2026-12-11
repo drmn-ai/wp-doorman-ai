@@ -27,7 +27,9 @@ Doorman.ai is distributed as a GitHub Release, not from WordPress.org.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin**.
 3. Choose the zip, click **Install Now**, then **Activate**.
 
-The zip contains a single folder, `doorman-ai/`. Do not rename it: WordPress uses that folder name to recognize the plugin on later updates. Upload a newer zip the same way and choose **Replace current with uploaded**. Settings and data are kept.
+The zip contains a single folder, `doorman-ai/`. Do not rename it: WordPress uses that folder name to recognize the plugin on later updates.
+
+Once the plugin is installed, WordPress checks [GitHub Releases](https://github.com/drmn-ai/wp-doorman-ai/releases) for a newer `doorman-ai.zip`. A new version shows the usual notice on the Plugins screen and on Dashboard → Updates, and updates with one click. **Enable auto-updates** on the Plugins screen uses WordPress's own updater. That check also runs during WP-Cron, so an automatic update can install when nobody is in wp-admin. Uploading a newer zip yourself still works: choose **Replace current with uploaded**. Settings and data are kept.
 
 WordPress then opens **Settings → Doorman.ai**. The **Settings** link on the Plugins screen goes to the same page.
 
@@ -147,7 +149,7 @@ Both are documented at [https://drmn.ai/docs](https://drmn.ai/docs).
 ```sh
 php -l doorman-ai.php          # and the other PHP files
 php tests/run.php              # core unit tests, no WordPress
-composer install && vendor/bin/phpunit   # settings tabs, provider catalog, and Admin sanitizing
+composer install && vendor/bin/phpunit   # settings tabs, provider catalog, Admin sanitizing, and GitHub release updates
 node tests/widget-links.test.mjs  # how the chat widget cuts links out of replies
 node tests/widget-cart.test.mjs   # the add-to-cart payload the widget posts
 node tests/widget-window.test.mjs # how the widget trims a long chat
@@ -178,7 +180,7 @@ https://github.com/drmn-ai/wp-doorman-ai/releases/latest/download/doorman-ai.zip
 
 Report a vulnerability through [GitHub private security advisories](https://github.com/drmn-ai/wp-doorman-ai/security/advisories/new). Please do not open a public issue for a security problem.
 
-The chat API key and the Deepgram API key are administrator settings. They are not included in the voice session. The session returns a short-lived Deepgram token. Deepgram's grant API issues that token with `usage::write` for its core voice APIs and does not offer a Voice Agent-only credential. It lasts 30 seconds and is checked against the site's limits when it is minted. A custom model address is a URL only. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug.
+The chat API key and the Deepgram API key are administrator settings. They are not included in the voice session. The session returns a short-lived Deepgram token. Deepgram's grant API issues that token with `usage::write` for its core voice APIs and does not offer a Voice Agent-only credential. It lasts 30 seconds and is checked against the site's limits when it is minted. A custom model address is a URL only. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug. Installed sites ask GitHub Releases for `doorman-ai.zip` and update through WordPress, including auto-updates during WP-Cron. The request sends the plugin version and the site address in the User-Agent, and not the API keys or visitor conversations.
 
 ## Contributing
 

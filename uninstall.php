@@ -37,3 +37,5 @@ if ( is_multisite() ) {
 }
 // User meta is shared by the whole network.
 delete_metadata( 'user', 0, 'doorman_ai_alert_dismissed', '', true );
+// Site transients are network-wide. The name matches GithubUpdater::TRANSIENT.
+delete_site_transient( 'doorman_ai_github_release' );
