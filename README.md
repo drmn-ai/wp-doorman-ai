@@ -1,6 +1,6 @@
 # Doorman.ai for WordPress
 
-This plugin connects a WordPress site to a [Doorman.ai server](https://github.com/drmn-ai/doorman-server). Visitors get a chat and voice assistant. Their personal AI agents get a Personal Agent Protocol endpoint on the same site, at `/.well-known/poppy.json`. With WooCommerce, a customer can connect their own agent to their account so it can look up that customer's orders. Lookup is read-only.
+This plugin connects a WordPress site to a [Doorman.ai server](https://github.com/drmn-ai/doorman-server). Visitors get a chat and voice assistant. Voice uses xAI by default, or Deepgram's Voice Agent API when **Voice provider** is `deepgram`. Their personal AI agents get a Personal Agent Protocol endpoint on the same site, at `/.well-known/poppy.json`. With WooCommerce, a customer can connect their own agent to their account so it can look up that customer's orders. Lookup is read-only. Extra behavior (lead capture, signed-in orders, guest orders, live price, add to cart) is a capability an add-on can extend with `doorman_ai_register_capabilities`.
 
 The assistant runs inside WordPress. It does not ship with a customer hostname, an API key, or a private server URL. Every key and every provider address comes from **Settings → Doorman.ai**, or from a constant in `wp-config.php`. The default provider address is xAI's public API (`https://api.x.ai/v1`), which you can change.
 
@@ -63,7 +63,7 @@ define( 'DOORMAN_AI_DEEPGRAM_API_KEY', 'your-deepgram-key' );
 | Chat | on | Shows the chat assistant to visitors. |
 | Voice | on | Lets visitors talk to the assistant. Shown only over HTTPS, when the selected voice provider is ready. |
 | Assistant name | empty | Shown in the widget and to personal agents. Without it, the widget is titled "*site name* assistant". |
-| Greeting | empty | First message in the widget. Without it: "Hi! Ask me anything about *site name*." |
+| Greeting | empty | First message in the widget. Without it: "Hi! Ask me anything about *site name*." Deepgram also speaks it at the start of a call, or "Hi! How can I help you with *site name*?" when it is empty. Capped at 500 characters. |
 | Instructions | empty | Tone, hours, what to recommend, what never to say. The assistant already answers from public pages, posts, and products. |
 | Color | `#1f2937` | Widget color, and the main button on the sign-in pages. |
 | Widget position | Bottom right | Bottom right, bottom left, bottom center, middle right, or middle left. On a narrow screen the middle positions drop to the bottom of that side. |
@@ -75,8 +75,18 @@ define( 'DOORMAN_AI_DEEPGRAM_API_KEY', 'your-deepgram-key' );
 | Think provider | `open_ai` | Who answers during a Deepgram call. `open_ai`, `anthropic`, `google`, `groq`, and `nvidia` are Deepgram-managed. `deepgram` uses a Deepgram model. |
 | Think model | `gpt-4o-mini` | Model name for that think provider. |
 | Speak voice | `aura-2-thalia-en` | Deepgram text-to-speech voice. A Flux voice such as `flux-kit-en` uses the v2 API. |
-| Voice region | Global | `wss://agent.deepgram.com/v1/agent/converse`, or the United States, European Union, Australia, or India endpoint. |
-| Custom model address | empty | Optional OpenAI-compatible chat completions URL for the Deepgram think step. Your chat API key is sent to Deepgram for that call, inside the session the browser opens. Leave it empty to keep the chat key on the server and use the managed model. |
+| Voice region | Global | Which Deepgram Voice Agent socket the browser opens. The token is still minted at `https://api.deepgram.com/v1/auth/grant`. |
+| Custom model address | empty | Optional OpenAI-compatible chat completions URL for the Deepgram think step. Your chat API key is sent to Deepgram for that call, inside the session the browser opens. Leave it empty to keep the chat key on the server and use the managed model. A Deepgram think provider ignores this address. |
+
+**Deepgram regions.** The browser opens one of these Voice Agent sockets. The token is still minted at `https://api.deepgram.com/v1/auth/grant`.
+
+| Region | WebSocket |
+|---|---|
+| Global | `wss://agent.deepgram.com/v1/agent/converse` |
+| United States | `wss://api.us.deepgram.com/v1/agent/converse` |
+| European Union | `wss://api.eu.deepgram.com/v1/agent/converse` |
+| Australia | `wss://api.au.deepgram.com/v1/agent/converse` |
+| India | `wss://api.in.deepgram.com/v1/agent/converse` |
 
 A page can override the position with the `doorman_ai_widget_position` filter. Any link to `#doorman-chat`, or any element with the class `doorman-ai-open`, opens the chat.
 
@@ -87,7 +97,7 @@ A page can override the position with the `doorman_ai_widget_position` filter. A
 | Personal Agent Protocol | on | Publishes `/.well-known/poppy.json` and the conversation endpoint so agents can find the site and ask questions. |
 | Account sign-in | on | Lets a visitor connect their agent to their WordPress account. With WooCommerce, that agent can read the account's own orders. Agents cannot change, cancel, or place orders. |
 | What the assistant can help with | empty | Published in `poppy.json` so agents can decide whether to ask. |
-| When an agent asks for a person | empty | There is no live handoff. The assistant says this instead. |
+| When an agent asks for a person | empty | There is no live handoff. The assistant says this instead. Visitors in the chat can leave a lead through the lead capture capability. |
 | Blocked agents | empty | One host per line. Requests from those agents are refused. |
 
 ### Spending limits
@@ -99,13 +109,13 @@ A page can override the position with the `doorman_ai_widget_position` filter. A
 | Voice calls per day | 40 | Across all visitors. Counts reset at midnight UTC. |
 | Minutes per voice call | 5 | Between 1 and 25. The widget ends the call after this long. |
 
-The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the provider, voice, the database tables, and how many replies were used today. With xAI, the voice row appears when voice is on but the API address is not xAI. With Deepgram, the voice row mints a short-lived token (cached for 10 minutes) and reports whether the key was accepted.
+The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the chat provider (kept for 10 minutes), voice, the database tables, how many replies were used today, and the prompt cache for the last 7 days. With xAI, a Voice row appears only when voice is on, a chat key is saved, and the API address is not `https://api.x.ai/v1`. When xAI voice is ready, that row is absent. With Deepgram, a Voice row appears whenever voice is on. It mints a short-lived token (kept for 10 minutes; saving the settings runs it again) and stays red until the key is accepted, the site uses HTTPS, and a custom model address, if set, has a chat API key.
 
-A Deepgram call uses one WebSocket. The server mints a JWT at `POST https://api.deepgram.com/v1/auth/grant` (`Authorization: Token`, 30 second TTL). The browser connects to the Voice Agent socket with the `bearer` subprotocol and that token, then sends a Settings message: 24 kHz linear16 audio in both directions (the same PCM the widget records and plays), the speech model, the think provider with the voice system prompt and the same tools as an xAI call, the speak voice, and a greeting. The widget plays binary audio frames, stops playback when the visitor barges in, shows transcripts, sends `KeepAlive` while muted, and answers `FunctionCallRequest` with `FunctionCallResponse`. Mute, the call-length cap, and tool calls work for both providers. Text chat is unchanged.
+A Deepgram call uses one WebSocket. The server mints a JWT at `POST https://api.deepgram.com/v1/auth/grant` (`Authorization: Token`, 30 second TTL, usage::write for the core voice APIs). The browser connects to the regional socket with the `bearer` subprotocol and that token. The session then outlives the 30 second token. It sends a Settings message: 24 kHz linear16 audio in both directions (the same PCM the widget records and plays), the speech model, the think provider with the voice system prompt and the same tools as an xAI call, the speak voice, and a greeting. The widget plays binary audio frames, stops playback when the visitor barges in, shows transcripts, sends `KeepAlive` while muted, and answers `FunctionCallRequest` with `FunctionCallResponse`. Mute, the call-length cap, and tool calls work for both providers. Text chat is unchanged.
 
 ### Capabilities
 
-Each extra behavior is a capability: its own module, with its own on/off switch, under **Settings → Doorman.ai → Capabilities**. An add-on plugin can register another one with the same interface. See [Capabilities](docs/capabilities.md).
+Each extra behavior is a capability: its own module, with its own on/off switch, under **Settings → Doorman.ai → Capabilities**. An add-on plugin registers another one on `doorman_ai_register_capabilities` with the same interface. See [Capabilities](docs/capabilities.md).
 
 | Capability | Default | What it does |
 |---|---|---|
@@ -132,6 +142,7 @@ php -l doorman-ai.php          # and the other PHP files
 php tests/run.php              # core unit tests, no WordPress
 node tests/widget-links.test.mjs  # how the chat widget cuts links out of replies
 node tests/widget-cart.test.mjs   # the add-to-cart payload the widget posts
+node tests/widget-window.test.mjs # how the widget trims a long chat
 node tests/widget-voice.test.mjs  # xAI and Deepgram voice protocol helpers
 ```
 
@@ -142,11 +153,11 @@ node tests/widget-voice.test.mjs  # xAI and Deepgram voice protocol helpers
 ## Releasing
 
 1. Set the same version in three places: the `Version` header in `doorman-ai.php`, the `DOORMAN_AI_VERSION` constant, and `Stable tag` in `readme.txt`.
-2. Tag that version and push the tag. The tag must be `v` plus the version, for example `v0.3.4`.
+2. Tag that version and push the tag. The tag must be `v` plus the version, for example `v0.3.8`.
 
 ```sh
-git tag v0.3.4
-git push origin v0.3.4
+git tag v0.3.8
+git push origin v0.3.8
 ```
 
 The [Release workflow](.github/workflows/release.yml) runs on every tag that starts with `v`. It refuses the tag when it does not match those three version strings, builds `doorman-ai.zip`, and attaches the zip to a GitHub Release.
@@ -159,7 +170,7 @@ https://github.com/drmn-ai/wp-doorman-ai/releases/latest/download/doorman-ai.zip
 
 Report a vulnerability through [GitHub private security advisories](https://github.com/drmn-ai/wp-doorman-ai/security/advisories/new). Please do not open a public issue for a security problem.
 
-The API key is an administrator setting. It is not exposed in the REST API. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug.
+The chat API key and the Deepgram API key are administrator settings. They are not included in the plugin's public settings. The voice session endpoint returns a short-lived token. If a custom Deepgram model address is set, the chat API key is included in that session so Deepgram can call your provider. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug.
 
 ## Contributing
 

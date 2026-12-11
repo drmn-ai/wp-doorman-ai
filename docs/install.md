@@ -3,12 +3,13 @@
 Doorman.ai puts a concierge desk on a WordPress site. Once installed, it gives you:
 
 - **Chat** for your visitors, answered from your own pages, posts, and products.
-- **Voice** for your visitors, using xAI's Grok Voice API.
+- **Voice** for your visitors. **Voice provider** is `xai` (the default) or `deepgram`. Chat stays on the provider you set either way.
+- **Capabilities** you can turn on or off: signed-in order lookup, lead capture, and, with WooCommerce, guest order lookup, live price and stock, and add to cart. An add-on registers another one with `doorman_ai_register_capabilities`. See [Capabilities](capabilities.md).
 - **A Personal Agent Protocol (PAP 1.0) endpoint**, so a person's AI agent can find your site and ask its assistant questions.
 
 This guide covers the basic installation. If your site runs WooCommerce, read [WooCommerce order lookup](woocommerce.md) next.
 
-This guide describes version 0.3.4.
+This guide describes version 0.3.8.
 
 ## Before you start
 
@@ -63,7 +64,17 @@ If you'd rather keep the key out of the database, define it in `wp-config.php` i
 define( 'DOORMAN_AI_API_KEY', 'your-xai-key' );
 ```
 
-**Other providers.** Chat and agent replies work with any provider that offers an OpenAI-style chat completions API: change **API address** and **Chat model**. Voice works with xAI only.
+The older name `OPEN_CONCIERGE_API_KEY` still works for the chat key.
+
+**Other chat providers.** Chat and agent replies work with any provider that offers an OpenAI-style chat completions API: change **API address** and **Chat model**. xAI voice needs the address `https://api.x.ai/v1` and this same key. Deepgram voice does not: choose **Deepgram** under **Voice provider** and add its own key. Chat keeps using the address and key above.
+
+**Deepgram voice key.** Paste it in **Deepgram API key**, or keep it out of the database:
+
+```php
+define( 'DOORMAN_AI_DEEPGRAM_API_KEY', 'your-deepgram-key' );
+```
+
+When that constant is defined, the settings page hides the Deepgram key field. The server uses the key only to mint a short-lived token at `https://api.deepgram.com/v1/auth/grant`. The key is not sent to the browser.
 
 ## 4. Read the Status checklist
 
@@ -77,9 +88,10 @@ The top of **Settings → Doorman.ai** is a checklist. A green check means that 
 | Permalinks | Pretty permalinks are on | Pick any structure other than Plain in **Settings → Permalinks**. |
 | Discovery file | `https://your-domain/.well-known/poppy.json` returns the plugin's discovery file. Shown only while the Personal Agent Protocol is on. | See [Discovery file](#discovery-file). |
 | AI provider | The plugin sends the provider one test question with your key | Check the key, the model name, and your credit with the provider. The result is kept for 10 minutes, and saving the settings runs the test again. |
-| Voice | Shown when voice is on but the selected provider is not ready. For xAI, the API address is not `https://api.x.ai/v1`. For Deepgram, the key is missing or a token grant failed. | For xAI, set the API address to `https://api.x.ai/v1` or switch Voice provider to Deepgram. For Deepgram, paste a key or set `DOORMAN_AI_DEEPGRAM_API_KEY`. |
+| Voice | With **xAI**, shown only when voice is on, a chat key is saved, and the API address is not `https://api.x.ai/v1`. With **Deepgram**, shown whenever voice is on. The plugin mints a token (kept for 10 minutes; saving the settings runs it again) and also checks HTTPS and, if you set one, the custom model address. | For xAI, set the API address to `https://api.x.ai/v1` or switch Voice provider to Deepgram. For Deepgram, paste a key or set `DOORMAN_AI_DEEPGRAM_API_KEY`. If the grant succeeded, use HTTPS, and add a chat API key when a custom model address is set (or clear that address to use Deepgram's managed model). |
 | Database | The plugin's tables exist and are up to date | See [Database](#database). |
 | Today | How many replies were used today, out of the daily limit | Nothing to fix; raise **Replies per day** if you need more. |
+| Prompt cache | How many prompt tokens the chat provider read from its cache over the last 7 days | Nothing to fix. Counting started with version 0.3.7. |
 
 ## 5. Set up the chat and voice widgets
 
@@ -90,7 +102,7 @@ Under **On your website**:
 | Chat | Shows the chat assistant to visitors. On by default. |
 | Voice | Lets visitors talk to the assistant. On by default. The button appears only over HTTPS, and only when the selected voice provider is ready. |
 | Assistant name | Optional. Shown in the widget and to personal agents. Without it, the widget is titled "*Your site name* assistant". |
-| Greeting | Optional first message in the widget. Without it: "Hi! Ask me anything about *your site name*." |
+| Greeting | Optional first message in the widget. Without it: "Hi! Ask me anything about *your site name*." Deepgram also speaks this text at the start of a call. If it is empty, Deepgram says "Hi! How can I help you with *your site name*?" The spoken greeting is capped at 500 characters. |
 | Instructions | Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products. |
 | Color | The widget's color. Also used for the main button on the sign-in pages. |
 | Widget position | Where the chat button sits: bottom right (the default), bottom left, bottom center, middle right, or middle left. Use it to move the button clear of another chat bubble, such as WhatsApp or live chat. On a narrow screen the middle positions drop to the bottom of that side. |
@@ -99,16 +111,28 @@ Under **On your website**:
 | Voice model | xAI voice model. Default `grok-voice-latest`. |
 | Deepgram API key | Minted into a short-lived token for each call. Masked after save, or set with `DOORMAN_AI_DEEPGRAM_API_KEY` in `wp-config.php`, which hides the field. |
 | Speech model | Deepgram speech-to-text. Default `nova-3`. |
-| Think provider / Think model | Who answers during a Deepgram call. Default is Deepgram's managed OpenAI model `gpt-4o-mini`. |
-| Speak voice | Deepgram voice. Default `aura-2-thalia-en`. |
-| Voice region | Where the Deepgram call is processed. Global, United States, European Union, Australia, or India. |
-| Custom model address | Optional. An OpenAI-compatible chat completions URL. Your chat API key is sent to Deepgram for that call. Leave it empty to use the managed model and keep the chat key on the server. |
+| Think provider / Think model | Who answers during a Deepgram call. Default is Deepgram's managed OpenAI model `gpt-4o-mini`. Other managed providers: Anthropic, Google, Groq, NVIDIA, and Deepgram's own model. |
+| Speak voice | Deepgram text-to-speech voice. Default `aura-2-thalia-en`. A Flux voice such as `flux-kit-en` uses the v2 API. |
+| Voice region | Where the Deepgram call is processed. Global, United States, European Union, Australia, or India. The token is still minted at `https://api.deepgram.com/v1/auth/grant`. |
+| Custom model address | Optional OpenAI-compatible chat completions URL. Leave it empty to use the managed model and keep the chat API key on the server. When it is set, that key is sent to Deepgram inside the call the browser opens. A Deepgram think provider ignores this address. |
+
+**Deepgram regions.** Voice region chooses the Voice Agent WebSocket. Global is the default.
+
+| Region | WebSocket |
+|---|---|
+| Global | `wss://agent.deepgram.com/v1/agent/converse` |
+| United States | `wss://api.us.deepgram.com/v1/agent/converse` |
+| European Union | `wss://api.eu.deepgram.com/v1/agent/converse` |
+| Australia | `wss://api.au.deepgram.com/v1/agent/converse` |
+| India | `wss://api.in.deepgram.com/v1/agent/converse` |
 
 The widget appears on every page of the public site. Its header says it's an AI assistant and that answers may contain mistakes.
 
 **What the assistant knows.** It answers from your site's name, tagline, home page, list of published pages, and a keyword search of your published, public content (pages, posts, products, and other public post types). Password-protected content is left out. It doesn't browse other websites. It is told to say it doesn't know, and point to a relevant page or your contact page, rather than invent prices, policies, or availability.
 
-**What it can't do.** It only gives information. It can't place orders, change accounts, or take any action.
+**Capabilities.** Under **Settings → Doorman.ai → Capabilities**, each extra behavior is its own module with its own switch. The three that ship with the plugin are signed-in order lookup, lead capture and human handoff, and Deeper WooCommerce. An add-on plugin registers another one on `doorman_ai_register_capabilities` without changing Doorman.ai. See [Capabilities](capabilities.md).
+
+**What it still can't do.** It cannot place, change, or cancel an order on its own, and it cannot hand a conversation to a live person. Lead capture can take a confirmed follow-up. With WooCommerce, Deeper WooCommerce can check one order, look up a live price, and show an add-to-cart button the visitor clicks.
 
 **Open the chat from your own button.** Any link to `#doorman-chat`, or any element with the class `doorman-ai-open`, opens the chat. A link from another page, such as `/#doorman-chat`, opens the chat when that page loads.
 
@@ -142,7 +166,7 @@ Under **For personal AI agents**:
 | Personal Agent Protocol | Lets people's AI agents find this site and ask its assistant questions. On by default. |
 | Account sign-in | Lets visitors connect their AI agent to their account on your site. On by default. See [WooCommerce order lookup](woocommerce.md). |
 | What the assistant can help with | Optional. Personal agents read this to decide whether to ask your site. It is published in `poppy.json`. Without it, the plugin writes a sentence for you. |
-| When an agent asks for a person | Optional. There is no live handoff to a person yet, so the assistant says this instead. Add how to reach you and when. |
+| When an agent asks for a person | Optional. There is no live handoff to a person, so the assistant says this instead. Add how to reach you and when. Visitors in the chat can leave a lead instead; see [Capabilities](capabilities.md). |
 | Blocked agents | One host per line, such as `agent.example`. Requests from these agents are refused. |
 
 When the endpoint is on and the site meets the requirements (HTTPS, pretty permalinks, a domain name), the plugin publishes:
@@ -236,6 +260,8 @@ The button appears only with HTTPS and **Voice** ticked, plus either an xAI API 
 
 These aren't built, so don't plan on them yet:
 
-- Handing a conversation to a live person. An agent that asks for one gets your **When an agent asks for a person** text.
-- Taking any action for a visitor or agent, such as placing, changing, or cancelling orders.
+- Handing a conversation to a live person. Lead capture, on by default, takes a confirmed name, email, and summary instead. An agent that asks for a person gets your **When an agent asks for a person** text.
+- Placing, changing, or cancelling an order. Add to cart only prepares a button the visitor clicks.
 - MCP and server-sent events (SSE) for agents.
+
+Copyright (C) 2026 Arnaud Budkiewicz.

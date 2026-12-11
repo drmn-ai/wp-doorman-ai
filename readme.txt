@@ -15,11 +15,11 @@ A chat and voice assistant for your visitors, and a Personal Agent Protocol endp
 Doorman.ai gives your site a concierge desk that is open to people and to their AI agents.
 
 * Chat for visitors, answered from your pages, posts, and products.
-* Voice for visitors, using xAI's Grok Voice API or Deepgram's Voice Agent API.
+* Voice for visitors. Voice provider is xAI (the default) or Deepgram's Voice Agent API. Chat stays on the provider you configure. A Deepgram key is saved on the settings page (masked after save) or set as DOORMAN_AI_DEEPGRAM_API_KEY in wp-config.php. The browser only receives a short-lived token. Voice region is Global, United States, European Union, Australia, or India.
 * A choice of where the chat button sits: bottom right (the default), bottom left, bottom center, middle right, or middle left.
 * A Personal Agent Protocol endpoint, so a person's AI agent can find your site and ask its assistant questions.
 * Account sign-in for AI agents: a customer can connect their agent to their account, and the assistant then answers questions about their own orders (status, items, totals, shipping, and tracking) with WooCommerce. Read-only: agents can't change, cancel, or place orders.
-* Capabilities under Settings → Doorman.ai. Turn each module on or off. Signed-in order lookup, lead capture (name, email, and a short summary, emailed to you), and, with WooCommerce, a guest order check, live price and stock, and a one-click add to cart. An add-on plugin can register its own capability.
+* Capabilities under Settings → Doorman.ai. Turn each module on or off: signed-in order lookup, lead capture and human handoff (a name, an email, and a short summary, sent only after the visitor confirms), and, with WooCommerce, Deeper WooCommerce (guest order check by order number and billing email, live price, stock, and variations, and a one-click add to cart). An add-on registers another capability with the doorman_ai_register_capabilities hook.
 
 Install, activate, paste an API key.
 
@@ -31,7 +31,7 @@ This plugin sends data to the AI provider you configure, by default xAI (https:/
 
 * When a visitor or a personal agent asks a question, the conversation and matching text from your public pages are sent to the provider's chat API to write a reply.
 * When a visitor starts a voice call with xAI, your server asks xAI for a short-lived token, and the visitor's browser then sends microphone audio directly to xAI.
-* When Voice provider is Deepgram (https://deepgram.com), your server asks Deepgram for a short-lived token at https://api.deepgram.com/v1/auth/grant. The Deepgram API key stays on the server. The visitor's browser then connects to Deepgram's Voice Agent and sends microphone audio there. Chat still uses the AI provider configured above.
+* When Voice provider is Deepgram (https://deepgram.com), your server asks Deepgram for a short-lived token at https://api.deepgram.com/v1/auth/grant with Authorization: Token. The Deepgram API key stays on the server. The visitor's browser then connects to the Voice Agent WebSocket for the region you chose (global wss://agent.deepgram.com/v1/agent/converse, or the United States, European Union, Australia, or India endpoint) and sends microphone audio there. Chat still uses the AI provider configured above. If you set a custom model address, the chat API key is included in that call. Leave the address empty to keep the chat key on the server.
 
 See https://x.ai for xAI's terms of service and privacy policy, and https://deepgram.com for Deepgram's.
 
@@ -58,7 +58,7 @@ Doorman.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 2. Deactivate Open Concierge. Doorman.ai then copies its settings and takes over its conversation log.
 3. Check Settings → Doorman.ai, then delete Open Concierge.
 
-Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
+Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name. Deepgram voice uses DOORMAN_AI_DEEPGRAM_API_KEY, which is separate from the chat key.
 
 == Changelog ==
 
