@@ -135,27 +135,27 @@ $flux = Voice::settings(
 		'think_provider' => 'deepgram',
 		'think_model'    => 'think-fast',
 		'think_endpoint' => 'https://api.example.com/v1/chat/completions',
-		'think_key'      => 'think-secret',
+		'chat_api_key'   => 'chat-secret',
 		'instructions'   => 'Hi',
 	)
 );
 check( 'v2' === $flux['agent']['listen']['provider']['version'] && 'v2' === $flux['agent']['speak']['provider']['version'], 'Flux speech and voice models use the v2 API' );
 check( ! isset( $flux['agent']['think']['endpoint'] ), 'a Deepgram think provider does not send an endpoint' );
-check( ! str_contains( (string) json_encode( $flux ), 'think-secret' ), 'ignoring a custom endpoint also leaves its key out' );
+check( ! str_contains( (string) json_encode( $flux ), 'chat-secret' ), 'ignoring a custom endpoint also leaves the chat key out' );
 
 $custom = Voice::settings(
 	array(
 		'think_provider' => 'open_ai',
 		'think_model'    => 'grok-4.7',
 		'think_endpoint' => 'https://api.x.ai/v1/chat/completions',
-		'think_key'      => 'think-secret',
+		'chat_api_key'   => 'chat-secret',
 		'instructions'   => 'Use the site.',
 		'greeting'       => str_repeat( 'Hi ', 200 ),
 	)
 );
 check( 'https://api.x.ai/v1/chat/completions' === $custom['agent']['think']['endpoint']['url'], 'a custom OpenAI-compatible address is the think endpoint' );
-check( 'Bearer think-secret' === $custom['agent']['think']['endpoint']['headers']['authorization'], 'only the custom model key is sent for that address' );
-check( ! str_contains( (string) json_encode( Voice::settings( array( 'think_endpoint' => 'https://api.x.ai/v1/chat/completions', 'chat_api_key' => 'chat-secret' ) ) ), 'chat-secret' ), 'the chat API key is not copied into a Deepgram session' );
+check( ! isset( $custom['agent']['think']['endpoint']['headers'] ), 'a custom address is sent without an authorization header' );
+check( ! str_contains( (string) json_encode( $custom ), 'chat-secret' ), 'the chat API key is not copied into a Deepgram session' );
 check( 500 === mb_strlen( $custom['agent']['greeting'] ), 'a spoken greeting is capped' );
 
 $long = str_repeat( 'a', Voice::PROMPT_LIMIT + 1 );

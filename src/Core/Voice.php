@@ -257,12 +257,8 @@ final class Voice {
 			'functions' => self::functions( is_array( $args['tools'] ?? null ) ? $args['tools'] : array() ),
 		);
 		if ( '' !== $endpoint ) {
+			// URL only. The site's chat API key is never copied into the visitor session.
 			$thinkBody['endpoint'] = array( 'url' => $endpoint );
-			// A key saved only for this address. The site's chat API key is never copied in.
-			$key = trim( (string) ( $args['think_key'] ?? '' ) );
-			if ( '' !== $key ) {
-				$thinkBody['endpoint']['headers'] = array( 'authorization' => 'Bearer ' . $key );
-			}
 		}
 		$agent = array(
 			'listen' => array( 'provider' => self::listenProvider( $listen ) ),

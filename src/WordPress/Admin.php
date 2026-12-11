@@ -79,13 +79,6 @@ final class Admin {
 		if ( ! empty( $input['forget_deepgram_key'] ) ) {
 			$out['deepgram_api_key'] = '';
 		}
-		$think_key = isset( $input['deepgram_think_key'] ) ? trim( sanitize_text_field( (string) $input['deepgram_think_key'] ) ) : '';
-		if ( '' !== $think_key && ! str_contains( $think_key, '•' ) ) {
-			$out['deepgram_think_key'] = $think_key;
-		}
-		if ( ! empty( $input['forget_deepgram_think_key'] ) ) {
-			$out['deepgram_think_key'] = '';
-		}
 		if ( isset( $input['voice_provider'] ) ) {
 			$out['voice_provider'] = Voice::provider( sanitize_text_field( (string) $input['voice_provider'] ) );
 		}
@@ -260,8 +253,7 @@ final class Admin {
 						__( 'Where the voice call is processed. Global is wss://agent.deepgram.com.', 'doorman-ai' ),
 						'deepgram'
 					);
-					$this->text( 'deepgram_think_endpoint', __( 'Custom model address', 'doorman-ai' ), __( 'Optional. Leave empty to use the managed model above. To use your own OpenAI-compatible chat API, paste its chat completions URL. A Deepgram think provider ignores this address. The chat API key is not sent.', 'doorman-ai' ), 'deepgram' );
-					$this->deepgramThinkKey();
+					$this->text( 'deepgram_think_endpoint', __( 'Custom model address', 'doorman-ai' ), __( 'Optional. Leave empty to use the managed model above. If you paste an address, Deepgram calls it without your chat API key. Use a managed model when the address needs that key. A Deepgram think provider ignores this address.', 'doorman-ai' ), 'deepgram' );
 					?>
 				</table>
 				<script>
@@ -622,20 +614,6 @@ final class Admin {
 		echo '</td></tr>';
 	}
 
-	/** A key used only for a custom Deepgram think address. It is sent to the browser for that call. */
-	private function deepgramThinkKey(): void {
-		$p    = $this->plugin;
-		$name = Plugin::OPTION;
-		$key  = (string) $p->setting( 'deepgram_think_key' );
-		echo '<tr' . $this->voiceAttr( 'deepgram' ) . '><th scope="row"><label for="fd-deepgram-think-key">' . esc_html__( 'Custom model key', 'doorman-ai' ) . '</label></th><td>';
-		echo '<input id="fd-deepgram-think-key" type="password" class="regular-text" autocomplete="off" name="' . esc_attr( $name ) . '[deepgram_think_key]" value="' . esc_attr( '' !== $key ? str_repeat( '•', 12 ) . substr( $key, -4 ) : '' ) . '">';
-		echo '<p class="description">' . esc_html__( 'Only for a custom model address. Stored in the database and masked here. It is sent to the browser for the call so Deepgram can use that address. It is not the chat API key.', 'doorman-ai' ) . '</p>';
-		if ( '' !== $key ) {
-			echo '<label><input type="checkbox" name="' . esc_attr( $name ) . '[forget_deepgram_think_key]" value="1"> ' . esc_html__( 'Remove the saved key', 'doorman-ai' ) . '</label>';
-		}
-		echo '</td></tr>';
-	}
-
 	/**
 	 * Voice readiness when Deepgram is selected. Mints a token at most once every 10 minutes,
 	 * and only reuses a verdict for the key that was tested.
@@ -665,10 +643,6 @@ final class Admin {
 		$https = 'https' === wp_parse_url( home_url(), PHP_URL_SCHEME );
 		if ( ! $https ) {
 			return array( false, $label, esc_html__( 'Deepgram accepted the key, but voice needs HTTPS before visitors can use it. Change your site address to https:// in Settings → General.', 'doorman-ai' ) );
-		}
-		$endpoint = Voice::effectiveEndpoint( (string) $p->setting( 'deepgram_think_provider' ), (string) $p->setting( 'deepgram_think_endpoint' ) );
-		if ( '' !== $endpoint && '' === (string) $p->setting( 'deepgram_think_key' ) ) {
-			return array( false, $label, esc_html__( 'The custom model address needs its own model key. Paste one under Custom model key, or clear the address to use Deepgram\'s managed model. The chat API key stays on the server.', 'doorman-ai' ) );
 		}
 		return array( true, $label, esc_html( (string) $check['message'] ) );
 	}

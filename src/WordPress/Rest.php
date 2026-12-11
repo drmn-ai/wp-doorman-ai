@@ -431,7 +431,6 @@ final class Rest {
 					'think_model'     => (string) $this->plugin->setting( 'deepgram_think_model' ),
 					'speak_model'     => (string) $this->plugin->setting( 'deepgram_speak_model' ),
 					'think_endpoint'  => (string) $this->plugin->setting( 'deepgram_think_endpoint' ),
-					'think_key'       => (string) $this->plugin->setting( 'deepgram_think_key' ),
 					'greeting'        => $greeting,
 				)
 			)

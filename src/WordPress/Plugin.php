@@ -122,7 +122,6 @@ final class Plugin {
 			'deepgram_speak_model' => Voice::DEFAULT_SPEAK,
 			'deepgram_region' => '',
 			'deepgram_think_endpoint' => '',
-			'deepgram_think_key' => '',
 			'agents_enabled' => 1,
 			'signin_enabled' => 1,
 			'chat_enabled'   => 1,
