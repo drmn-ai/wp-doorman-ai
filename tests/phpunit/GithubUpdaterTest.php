@@ -23,6 +23,8 @@ final class GithubUpdaterTest extends TestCase {
 		$GLOBALS['doorman_http_log']            = array();
 		$GLOBALS['doorman_site_transients']     = array();
 		$GLOBALS['doorman_site_transient_ttl']  = array();
+		$GLOBALS['doorman_ext_object_cache']    = false;
+		$GLOBALS['doorman_cache_deleted']       = array();
 		unset( $GLOBALS['doorman_http_response'] );
 		$_GET    = array();
 		$_SERVER['REQUEST_METHOD'] = 'GET';
@@ -326,6 +328,41 @@ final class GithubUpdaterTest extends TestCase {
 		$left = get_site_transient( 'update_plugins' );
 		$this->assertSame( 0, $left->last_checked );
 		$this->assertSame( 'keep-me', $left->response['other/plugin.php'] );
+	}
+
+	public function testExternalObjectCacheKeepsTheGeneration(): void {
+		$GLOBALS['doorman_ext_object_cache'] = true;
+		$token = GithubUpdater::freshGeneration();
+		set_site_transient( GithubUpdater::GENERATION, $token, 3600 );
+		$GLOBALS['doorman_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => $this->body(),
+		);
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+
+		$offer = $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
+
+		$this->assertIsArray( $offer );
+		$this->assertSame( '0.3.10', $offer['new_version'] );
+		$this->assertSame( $token, get_site_transient( GithubUpdater::GENERATION ) );
+		$groups = array_column( $GLOBALS['doorman_cache_deleted'], 1 );
+		$this->assertNotContains( 'site-transient', $groups );
+	}
+
+	public function testDatabaseCacheBustDoesNotTouchTheSiteTransientGroup(): void {
+		$GLOBALS['doorman_ext_object_cache'] = false;
+		set_site_transient( GithubUpdater::GENERATION, GithubUpdater::freshGeneration(), 3600 );
+		$GLOBALS['doorman_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => $this->body(),
+		);
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+
+		$this->assertIsArray( $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE ) );
+		$deleted = $GLOBALS['doorman_cache_deleted'];
+		$this->assertContains( array( 'alloptions', 'options' ), $deleted );
+		$groups = array_column( $deleted, 1 );
+		$this->assertNotContains( 'site-transient', $groups );
 	}
 
 	/** @return array<string,array{0:string}> */

@@ -81,3 +81,20 @@ if ( ! function_exists( 'delete_site_transient' ) ) {
 		return true;
 	}
 }
+
+if ( ! function_exists( 'wp_using_ext_object_cache' ) ) {
+	function wp_using_ext_object_cache(): bool {
+		return ! empty( $GLOBALS['doorman_ext_object_cache'] );
+	}
+}
+
+if ( ! function_exists( 'wp_cache_delete' ) ) {
+	function wp_cache_delete( $key, $group = '' ): bool {
+		$GLOBALS['doorman_cache_deleted'][] = array( (string) $key, (string) $group );
+		// An external object cache stores the site transient in this group.
+		if ( 'site-transient' === $group && wp_using_ext_object_cache() ) {
+			unset( $GLOBALS['doorman_site_transients'][ (string) $key ] );
+		}
+		return true;
+	}
+}

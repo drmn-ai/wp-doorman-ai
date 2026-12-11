@@ -696,7 +696,11 @@ final class GithubUpdater {
 		if ( ! function_exists( 'wp_cache_delete' ) ) {
 			return;
 		}
-		wp_cache_delete( $key, 'site-transient' );
+		// Redis and Memcached keep the site transient in this group. Deleting it
+		// removes the generation, and the lookup then looks like a refresh.
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
+			return;
+		}
 		foreach ( array( 'options', 'site-options' ) as $group ) {
 			wp_cache_delete( 'alloptions', $group );
 			wp_cache_delete( 'notoptions', $group );
