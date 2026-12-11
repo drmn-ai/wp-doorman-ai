@@ -12,7 +12,13 @@ namespace DoormanAi\WordPress;
 
 defined( 'ABSPATH' ) || exit;
 
+use DoormanAi\Core\ActionList;
+use DoormanAi\Core\Lead;
 use DoormanAi\Core\PapError;
+use DoormanAi\Core\ShopCatalog;
+use DoormanAi\Core\ToolRunner;
+use DoormanAi\WordPress\Capabilities\LeadCapture;
+use DoormanAi\WordPress\Capabilities\WooShop;
 
 final class Rest {
 
@@ -111,6 +117,15 @@ final class Rest {
 				'callback' => array( $this, 'search' ),
 			)
 		);
+		register_rest_route(
+			Plugin::NAMESPACE,
+			'/tool',
+			$open + array(
+				'methods'  => 'POST',
+				'callback' => array( $this, 'tool' ),
+			)
+		);
+		$this->plugin->capabilities()->registerRoutes();
 	}
 
 	// ---------------------------------------------------------------- Personal Agents
@@ -258,8 +273,13 @@ final class Rest {
 			return $this->fail( 400, 'Send at least one message from the visitor.' );
 		}
 		$messages = \DoormanAi\Core\ChatBrain::window( $messages, self::CHAT_HISTORY, self::CHAT_STEP );
-		$context  = array( 'channel' => 'web' );
-		$chat_id  = $request->get_param( 'conversation' );
+		$actions = new ActionList();
+		$context = array(
+			'channel' => 'web',
+			'actions' => $actions,
+			'page'    => Lead::page( is_string( $request->get_param( 'page' ) ) ? (string) $request->get_param( 'page' ) : '' ),
+		);
+		$chat_id = $request->get_param( 'conversation' );
 		if ( is_string( $chat_id ) && 1 === preg_match( '/^[A-Za-z0-9-]{16,64}$/', $chat_id ) ) {
 			// The widget's random id for this chat, hashed so the provider never sees the visitor's own value.
 			$context['conversation'] = 'web-' . substr( hash_hmac( 'sha256', $chat_id, wp_salt( 'auth' ) ), 0, 32 );
@@ -269,9 +289,13 @@ final class Rest {
 		} catch ( \Throwable $e ) {
 			$reply = '';
 		}
-		$sent  = false;
-		$split = \DoormanAi\Core\VisitorRequest::extract( $reply );
-		$reply = $split['text'];
+		$lead_split = Lead::extract( $reply );
+		$reply      = $lead_split['text'];
+		$cart_split = ShopCatalog::extractCart( $reply );
+		$reply      = $cart_split['text'];
+		$sent       = false;
+		$split      = \DoormanAi\Core\VisitorRequest::extract( $reply );
+		$reply      = $split['text'];
 		if ( null !== $split['request'] && $this->plugin->setting( 'requests_enabled' ) ) {
 			$sent = ( new VisitorRequests( $this->plugin ) )->submit( $split['request'] );
 			if ( ! $sent ) {
@@ -283,6 +307,41 @@ final class Rest {
 			// The assistant wrote a request it got wrong, so whatever it told the visitor isn't true.
 			$reply = __( 'Sorry, I couldn\'t pass that on yet. Please send your name and an email address or phone number where the site can reach you.', 'doorman-ai' );
 		}
+		$lead_sent = false;
+		$lead_cap  = $this->plugin->capabilities()->get( 'lead-capture' );
+		if ( $lead_cap instanceof LeadCapture && $lead_cap->enabled() ) {
+			if ( null !== $lead_split['lead'] ) {
+				$lead = $lead_split['lead'];
+				if ( '' === $lead['page'] ) {
+					$lead['page'] = (string) $context['page'];
+				}
+				$lead['channel'] = 'web';
+				$result          = $lead_cap->submit( $lead );
+				if ( 'ok' === $result ) {
+					$lead_sent = true;
+					if ( '' === $reply ) {
+						$reply = __( 'Thanks, I\'ve passed that on. The team will follow up by email.', 'doorman-ai' );
+					}
+				} elseif ( 'limit' === $result ) {
+					$reply = __( 'Sorry, I couldn\'t pass that on just now. Please try again tomorrow, or use the site\'s contact page.', 'doorman-ai' );
+				} else {
+					$reply = __( 'Sorry, I couldn\'t pass that on yet. Please send your name and an email address where the site can reach you.', 'doorman-ai' );
+				}
+			} elseif ( $lead_split['marker'] ) {
+				$reply = __( 'Sorry, I couldn\'t pass that on yet. Please send your name and an email address where the site can reach you.', 'doorman-ai' );
+			} elseif ( $lead_cap->captured() ) {
+				$lead_sent = true;
+			}
+		}
+		$shop = $this->plugin->capabilities()->get( 'woocommerce' );
+		if ( $shop instanceof WooShop && $shop->enabled() ) {
+			foreach ( $cart_split['items'] as $item ) {
+				$action = $shop->actionFor( $item );
+				if ( null !== $action ) {
+					$actions->add( $action );
+				}
+			}
+		}
 		if ( '' === $reply ) {
 			// The widget shows this but leaves it out of the conversation it sends back.
 			return $this->ok(
@@ -292,7 +351,17 @@ final class Rest {
 				)
 			);
 		}
-		return $this->ok( $sent ? array( 'reply' => $reply, 'request' => true ) : array( 'reply' => $reply ) );
+		$body = array( 'reply' => $reply );
+		if ( $sent ) {
+			$body['request'] = true;
+		}
+		if ( $lead_sent ) {
+			$body['lead'] = true;
+		}
+		if ( $actions->all() ) {
+			$body['actions'] = $actions->all();
+		}
+		return $this->ok( $body );
 	}
 
 	/** Gives the widget a short-lived token so the browser can open its own connection to the voice API. */
@@ -343,26 +412,62 @@ final class Rest {
 							),
 						),
 					),
-					'tools'          => array(
+					'tools'          => array_merge(
 						array(
-							'type'        => 'function',
-							'name'        => 'search_site',
-							'description' => 'Search this website\'s pages, posts, and products. Returns the best matching pages with their text.',
-							'parameters'  => array(
-								'type'       => 'object',
-								'properties' => array(
-									'query' => array(
-										'type'        => 'string',
-										'description' => 'A few keywords',
+							array(
+								'type'        => 'function',
+								'name'        => 'search_site',
+								'description' => 'Search this website\'s pages, posts, and products. Returns the best matching pages with their text.',
+								'parameters'  => array(
+									'type'       => 'object',
+									'properties' => array(
+										'query' => array(
+											'type'        => 'string',
+											'description' => 'A few keywords',
+										),
 									),
+									'required'   => array( 'query' ),
 								),
-								'required'   => array( 'query' ),
 							),
 						),
+						$this->plugin->capabilities()->voiceSchema( array( 'channel' => 'voice' ) )
 					),
 				),
 			)
 		);
+	}
+
+	/** Runs one capability tool for the voice agent (and for any widget that calls a tool directly). */
+	public function tool( \WP_REST_Request $request ): \WP_REST_Response {
+		if ( ! $this->plugin->setting( 'chat_enabled' ) && ! $this->plugin->voiceReady() ) {
+			return $this->fail( 404, 'The assistant is turned off.' );
+		}
+		if ( ! $this->browserOrigin( $request ) ) {
+			return $this->fail( 403, 'This endpoint is for this website\'s own widget.' );
+		}
+		if ( ! $this->plugin->limits()->allow( 'tool_' . Limits::visitor(), 40, 10 * MINUTE_IN_SECONDS ) ) {
+			return $this->fail( 429, 'Too many requests.' );
+		}
+		$channel = (string) $request->get_param( 'channel' );
+		if ( ! in_array( $channel, array( 'web', 'voice' ), true ) ) {
+			$channel = 'web';
+		}
+		$raw  = $request->get_param( 'arguments' );
+		$args = ToolRunner::arguments( is_string( $raw ) ? $raw : (string) wp_json_encode( $raw ) );
+		$name = (string) $request->get_param( 'name' );
+		$context = array(
+			'channel' => $channel,
+			'page'    => Lead::page( is_string( $request->get_param( 'page' ) ) ? (string) $request->get_param( 'page' ) : '' ),
+		);
+		$actions = new ActionList();
+		$result  = ToolRunner::call( $this->plugin->capabilities()->tools( $context ), $name, is_array( $args ) ? $args : array(), $context, $actions );
+		if ( null === $result ) {
+			return $this->fail( 404, 'Unknown tool.' );
+		}
+		if ( $actions->all() ) {
+			$result['action'] = $actions->all()[0];
+		}
+		return $this->ok( $result );
 	}
 
 	/** Site search for the voice agent's tool. It returns only public content. */
@@ -378,6 +483,12 @@ final class Rest {
 		}
 		$query = mb_substr( trim( (string) $request->get_param( 'q' ) ), 0, 200 );
 		return $this->ok( array( 'pages' => '' === $query ? array() : $this->plugin->knowledge()->search( $query, 3 ) ) );
+	}
+
+	/** A browser on this site. A cross-site fetch sends a different Origin and is refused. An empty Origin is refused too. */
+	private function browserOrigin( \WP_REST_Request $request ): bool {
+		$origin = (string) $request->get_header( 'origin' );
+		return '' !== $origin && wp_parse_url( $origin, PHP_URL_HOST ) === wp_parse_url( home_url(), PHP_URL_HOST );
 	}
 
 	/** True when the request comes from a page on this site. A cross-site fetch sends Origin; a missing Origin is this site. */

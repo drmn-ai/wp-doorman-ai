@@ -13,10 +13,14 @@ defined( 'ABSPATH' ) || exit;
 
 use DoormanAi\Core\AgentDirectory;
 use DoormanAi\Core\AuthServer;
+use DoormanAi\Core\CapabilityRegistry;
 use DoormanAi\Core\ChatBrain;
 use DoormanAi\Core\Conversations;
 use DoormanAi\Core\Schema;
 use DoormanAi\Core\SessionVerifier;
+use DoormanAi\WordPress\Capabilities\LeadCapture;
+use DoormanAi\WordPress\Capabilities\OrdersLookup;
+use DoormanAi\WordPress\Capabilities\WooShop;
 
 require_once __DIR__ . '/Adapters.php';
 require_once __DIR__ . '/Migration.php';
@@ -43,7 +47,8 @@ final class Plugin {
 	public const DB_VERSION_OPTION = 'doorman_ai_db_version';
 	// 2: repairs tables that a concurrent move from Open Concierge dropped or left in an old layout (0.2.1).
 	// 4: sign-in tables for Personal Agents (0.3.0).
-	private const DB_VERSION = '4';
+	// 5: leads table for the lead capture capability.
+	private const DB_VERSION = '5';
 	private const REPAIR_WAIT = 'doorman_ai_repair_wait';
 
 	private static ?Plugin $instance = null;
@@ -78,6 +83,15 @@ final class Plugin {
 		add_action( 'doorman_ai_tidy', array( $this, 'tidy' ) );
 		add_action( ProviderHealth::PROBE_HOOK, array( $this->health(), 'probe' ) );
 		add_action( 'shutdown', array( $this, 'runJobs' ), 0 );
+
+		// After other plugins_loaded callbacks, so an add-on can hook
+		// doorman_ai_register_capabilities from its main file or from an earlier callback.
+		// did_action() is already true while plugins_loaded is running, so that isn't the test.
+		if ( doing_action( 'plugins_loaded' ) ) {
+			add_action( 'plugins_loaded', array( $this, 'buildCapabilities' ), 20 );
+		} else {
+			$this->buildCapabilities();
+		}
 
 		( new Discovery( $this ) )->register();
 		( new Rest( $this ) )->register();
@@ -212,6 +226,8 @@ final class Plugin {
 				'max_reply_tokens' => (int) $this->setting( 'max_reply_tokens' ),
 				'requests'       => (bool) $this->setting( 'requests_enabled' ),
 				'requests_ask'   => (string) $this->setting( 'requests_ask' ),
+				'capability_prompt' => fn( array $context ): array => $this->capabilities()->prompts( $context ),
+				'capability_tools'  => fn( array $context ): array => $this->capabilities()->tools( $context ),
 			),
 			array( Usage::class, 'record' )
 		);
@@ -237,6 +253,32 @@ final class Plugin {
 	/** @return array<int,string> Blocked Personal Agent hosts, one per line in the settings. */
 	public function blockedAgents(): array {
 		return array_values( array_filter( array_map( 'trim', explode( "\n", strtolower( (string) $this->setting( 'blocked_agents' ) ) ) ) ) );
+	}
+
+	/**
+	 * Bundled capabilities, plus any an add-on registered on `doorman_ai_register_capabilities`.
+	 * Built once, on plugins_loaded priority 20, or the first time something asks.
+	 */
+	public function capabilities(): CapabilityRegistry {
+		if ( ! isset( $this->services['capabilities'] ) ) {
+			$this->buildCapabilities();
+		}
+		return $this->services['capabilities'];
+	}
+
+	public function buildCapabilities(): void {
+		if ( isset( $this->services['capabilities'] ) ) {
+			return;
+		}
+		$registry = new CapabilityRegistry();
+		// Stored before the hook and boot(), so a callback that asks for the registry gets this
+		// one instead of starting a second build.
+		$this->services['capabilities'] = $registry;
+		$registry->register( new OrdersLookup( $this ) );
+		$registry->register( new LeadCapture( $this ) );
+		$registry->register( new WooShop( $this ) );
+		do_action( 'doorman_ai_register_capabilities', $registry );
+		$registry->boot();
 	}
 
 	public function accounts(): WpAccounts {

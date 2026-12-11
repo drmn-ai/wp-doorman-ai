@@ -17,7 +17,7 @@ The assistant runs inside WordPress. It does not ship with a customer hostname, 
 | Domain name | A real hostname, not a bare IP address, for personal agents |
 | AI provider | An API key for an OpenAI-style chat completions API. Voice currently needs xAI. |
 | Database | The WordPress database user must be allowed to create and alter tables |
-| WooCommerce | Optional. Turns on read-only order lookup for a signed-in agent |
+| WooCommerce | Optional. Turns on read-only order lookup for a signed-in agent, and the deeper shop capability (guest order check, live price and stock, add to cart) |
 
 ## Install
 
@@ -87,7 +87,19 @@ A page can override the position with the `doorman_ai_widget_position` filter. A
 
 The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the provider, voice, the database tables, and how many replies were used today.
 
-Longer guides: [Installing Doorman.ai](docs/install.md) and [WooCommerce order lookup](docs/woocommerce.md).
+### Capabilities
+
+Each extra behavior is a capability: its own module, with its own on/off switch, under **Settings → Doorman.ai → Capabilities**. An add-on plugin can register another one with the same interface. See [Capabilities](docs/capabilities.md).
+
+| Capability | Default | What it does |
+|---|---|---|
+| Signed-in order lookup | On when WooCommerce is active | The existing read-only order lookup for a personal agent connected to a customer account. Turning it off removes `orders:read` and leaves account sign-in on. |
+| Lead capture and human handoff | On | When the assistant cannot answer, or a visitor asks for a person, a quote, or a follow-up, it collects a name, an email, and a short summary, and only sends them after the visitor confirms. Leads are stored, emailed (to the address you set, or the admin email), and can be forwarded to a webhook or to Contact Form 7, WPForms, Gravity Forms, or Fluent Forms. |
+| Deeper WooCommerce | On when WooCommerce is active | In chat and voice: check one order by order number and billing email (both must match; a wrong email looks the same as an unknown order), look up live price, sale price, stock, and variations, and show a one-click add-to-cart button. |
+
+Lead capture allows 5 leads per visitor and 50 for the whole site each day. Guest order lookup allows 8 checks per visitor every 10 minutes.
+
+Longer guides: [Installing Doorman.ai](docs/install.md), [WooCommerce order lookup](docs/woocommerce.md), and [Capabilities](docs/capabilities.md).
 
 ## How this relates to doorman-server
 
@@ -103,6 +115,7 @@ Both are documented at [https://drmn.ai/docs](https://drmn.ai/docs).
 php -l doorman-ai.php          # and the other PHP files
 php tests/run.php              # core unit tests, no WordPress
 node tests/widget-links.test.mjs  # how the chat widget cuts links out of replies
+node tests/widget-cart.test.mjs   # the add-to-cart payload the widget posts
 ```
 
 `php tests/wordpress/run.php /path/to/wordpress` runs the database tests against a throwaway WordPress with Doorman.ai active. `tests/e2e/` and `tests/woocommerce/orders.php` need that kind of site too. See [docs/TESTING.md](docs/TESTING.md).

@@ -57,41 +57,85 @@ final class ChatBrain implements Brain {
 				break;
 			}
 		}
-		$payload  = array(
-			'model'    => (string) $this->settings['model'],
-			'messages' => $this->messages( $messages, $context, $this->knowledge->search( $last, 4 ) ),
-		);
+		$working  = $this->messages( $messages, $context, $this->knowledge->search( $last, 4 ) );
+		$base     = array( 'model' => (string) $this->settings['model'] );
 		$limits   = $this->limits();
+		$tools    = $this->capabilityTools( $context );
+		$apiTools = CapabilityRegistry::chatSchema( $tools );
+		$actions  = ( $context['actions'] ?? null ) instanceof ActionList ? $context['actions'] : new ActionList();
 		$url      = rtrim( (string) $this->settings['base_url'], '/' ) . '/chat/completions';
 		$headers  = array( 'Authorization' => 'Bearer ' . $this->settings['api_key'] ) + $this->cacheHeaders( $context );
-		$response = $this->http->postJson( $url, $headers, $payload + $limits );
-		if ( $limits && null !== $response && 400 === $response['status'] ) {
-			// A provider or model that doesn't take these fields refuses the request; ask once more without them.
-			$response = $this->http->postJson( $url, $headers, $payload );
-		}
-		if ( null === $response || 200 !== $response['status'] ) {
-			throw new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) parse_url( $url, PHP_URL_HOST ) );
-		}
-		$answer = json_decode( $response['body'], true );
-		$answer = is_array( $answer ) ? $answer : array();
-		if ( null !== $this->onUsage && is_array( $answer['usage'] ?? null ) ) {
-			try {
-				( $this->onUsage )( self::usage( $answer['usage'] ) );
-			} catch ( \Throwable $e ) {
-				// Counting is a nice-to-have; never lose a reply over it.
+		$rounds   = 0;
+
+		while ( true ) {
+			$body     = $base + array( 'messages' => $working );
+			$extra    = $limits;
+			if ( $apiTools ) {
+				$extra['tools'] = $apiTools;
 			}
+			$response = $this->http->postJson( $url, $headers, $body + $extra );
+			if ( $limits && null !== $response && 400 === $response['status'] ) {
+				// The length cap may be what was refused. Ask again without it, and keep tools if they were sent.
+				$limits   = array();
+				$retry    = $body;
+				if ( $apiTools ) {
+					$retry['tools'] = $apiTools;
+				}
+				$response = $this->http->postJson( $url, $headers, $retry );
+			}
+			if ( null !== $response && 400 === $response['status'] && $apiTools ) {
+				// A provider that doesn't take tools refuses the request; ask once more without them.
+				$apiTools = array();
+				$response = $this->http->postJson( $url, $headers, $body );
+			}
+			if ( null === $response || 200 !== $response['status'] ) {
+				throw new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) parse_url( $url, PHP_URL_HOST ) );
+			}
+			$answer = json_decode( $response['body'], true );
+			$answer = is_array( $answer ) ? $answer : array();
+			if ( null !== $this->onUsage && is_array( $answer['usage'] ?? null ) ) {
+				try {
+					( $this->onUsage )( self::usage( $answer['usage'] ) );
+				} catch ( \Throwable $e ) {
+					// Counting is a nice-to-have; never lose a reply over it.
+				}
+			}
+			$choice  = is_array( $answer['choices'][0] ?? null ) ? $answer['choices'][0] : array();
+			$message = is_array( $choice['message'] ?? null ) ? $choice['message'] : array();
+			$text    = is_string( $message['content'] ?? null ) ? trim( $message['content'] ) : '';
+			$calls   = self::toolCalls( is_array( $message['tool_calls'] ?? null ) ? $message['tool_calls'] : array() );
+			if ( $calls && $apiTools && $rounds < 3 ) {
+				++$rounds;
+				$working[] = array(
+					'role'       => 'assistant',
+					'content'    => $text,
+					'tool_calls' => $calls,
+				);
+				foreach ( $calls as $call ) {
+					$result  = ToolRunner::call( $tools, $call['function']['name'], ToolRunner::arguments( $call['function']['arguments'] ), $context, $actions );
+					$encoded = json_encode( $result ?? array( 'error' => 'Unknown tool.' ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+					$working[] = array(
+						'role'         => 'tool',
+						'tool_call_id' => $call['id'],
+						'content'      => is_string( $encoded ) ? mb_substr( $encoded, 0, 8000 ) : '{"error":"empty"}',
+					);
+				}
+				continue;
+			}
+			if ( $calls && $apiTools ) {
+				// Still calling tools after a few rounds: ask once more with the results and no tools, so it has to answer.
+				$apiTools = array();
+				continue;
+			}
+			if ( '' === $text && 'length' !== ( $choice['finish_reason'] ?? '' ) ) {
+				// No text and not because of the length cap: the provider answered with nothing.
+				throw new ProviderError( 200, (string) $response['body'], (string) parse_url( $url, PHP_URL_HOST ) );
+			}
+			if ( '' !== $text && 'length' === ( $choice['finish_reason'] ?? '' ) ) {
+				$text .= ' …'; // Cut off at the length cap; show that it was.
+			}
+			return $text;
 		}
-		$choice = $answer['choices'][0] ?? array();
-		$text   = $choice['message']['content'] ?? '';
-		$text   = is_string( $text ) ? trim( $text ) : '';
-		if ( '' === $text && 'length' !== ( $choice['finish_reason'] ?? '' ) ) {
-			// No text and not because of the length cap: the provider answered with nothing.
-			throw new ProviderError( 200, (string) $response['body'], (string) parse_url( $url, PHP_URL_HOST ) );
-		}
-		if ( '' !== $text && 'length' === ( $choice['finish_reason'] ?? '' ) ) {
-			$text .= ' …'; // Cut off at the length cap; show that it was.
-		}
-		return $text;
 	}
 
 	/**
@@ -224,6 +268,12 @@ final class ChatBrain implements Brain {
 					$lines = array_merge( $lines, VisitorRequest::instructions( (string) ( $this->settings['requests_ask'] ?? '' ) ) );
 				}
 		}
+		// Capability instructions are the same on every call for a channel, so they stay in the cached prefix.
+		$extra = $this->capabilityLines( $context );
+		if ( $extra ) {
+			$lines[] = 'You may use the tools and markers described next, and no other actions.';
+			$lines   = array_merge( $lines, $extra );
+		}
 		$custom = trim( (string) ( $this->settings['instructions'] ?? '' ) );
 		if ( '' !== $custom ) {
 			$lines[] = "Instructions from the site owner:\n" . $custom;
@@ -243,6 +293,76 @@ final class ChatBrain implements Brain {
 			$lines[] = self::pages( $pages );
 		}
 		return implode( "\n\n", $lines );
+	}
+
+	/**
+	 * Lines from the capability registry. Empty unless the host passed a `capability_prompt` callable.
+	 *
+	 * @param array<string,mixed> $context
+	 * @return array<int,string>
+	 */
+	private function capabilityLines( array $context ): array {
+		$provider = $this->settings['capability_prompt'] ?? null;
+		if ( ! is_callable( $provider ) ) {
+			return array();
+		}
+		$lines = $provider( $context );
+		if ( ! is_array( $lines ) ) {
+			return array();
+		}
+		$out = array();
+		foreach ( $lines as $line ) {
+			if ( is_string( $line ) && '' !== trim( $line ) ) {
+				$out[] = $line;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Tools from the capability registry. Empty unless the host passed a `capability_tools` callable.
+	 *
+	 * @param array<string,mixed> $context
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function capabilityTools( array $context ): array {
+		$provider = $this->settings['capability_tools'] ?? null;
+		if ( ! is_callable( $provider ) ) {
+			return array();
+		}
+		$tools = $provider( $context );
+		return is_array( $tools ) ? $tools : array();
+	}
+
+	/**
+	 * Tool calls the provider asked for, capped and stripped down to id, name, and arguments.
+	 *
+	 * @param array<int,mixed> $calls
+	 * @return array<int,array{id:string,type:string,function:array{name:string,arguments:string}}>
+	 */
+	private static function toolCalls( array $calls ): array {
+		$clean = array();
+		foreach ( array_slice( $calls, 0, 4 ) as $call ) {
+			if ( ! is_array( $call ) ) {
+				continue;
+			}
+			$id        = isset( $call['id'] ) && is_string( $call['id'] ) ? substr( $call['id'], 0, 80 ) : '';
+			$function  = is_array( $call['function'] ?? null ) ? $call['function'] : array();
+			$name      = isset( $function['name'] ) && is_string( $function['name'] ) ? substr( $function['name'], 0, 64 ) : '';
+			$arguments = isset( $function['arguments'] ) && is_string( $function['arguments'] ) ? substr( $function['arguments'], 0, 4000 ) : '{}';
+			if ( '' === $id || '' === $name ) {
+				continue;
+			}
+			$clean[] = array(
+				'id'       => $id,
+				'type'     => 'function',
+				'function' => array(
+					'name'      => $name,
+					'arguments' => $arguments,
+				),
+			);
+		}
+		return $clean;
 	}
 
 	/** @param array<int,array{title:string,url:string,excerpt:string}> $pages */

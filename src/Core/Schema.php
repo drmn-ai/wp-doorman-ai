@@ -8,7 +8,7 @@ defined( 'ABSPATH' ) || exit;
 /** The tables the core needs. Written in MySQL's dialect, which WordPress and most PHP platforms use. */
 final class Schema {
 
-	public const TABLES = array( 'sessions', 'jtis', 'conversations', 'events', 'requests', 'grants', 'codes', 'tokens', 'bindings' );
+	public const TABLES = array( 'sessions', 'jtis', 'conversations', 'events', 'requests', 'grants', 'codes', 'tokens', 'bindings', 'leads' );
 
 	/** The columns each table must have. A table missing any of them is rebuilt (see the platform's repair). */
 	public const COLUMNS = array(
@@ -21,6 +21,7 @@ final class Schema {
 		'codes'         => array( 'ckey', 'kind', 'user_key', 'client_id', 'client_name', 'scopes', 'granted', 'account', 'redirect_uri', 'challenge', 'status', 'grant_id', 'polled_at', 'poll_interval', 'expires', 'created_at' ),
 		'tokens'        => array( 'thash', 'grant_id', 'scopes', 'expires' ),
 		'bindings'      => array( 'conversation_id', 'account', 'scopes', 'created_at' ),
+		'leads'         => array( 'id', 'name', 'email', 'summary', 'page', 'channel', 'mailed', 'created_at' ),
 	);
 
 	/**
@@ -165,6 +166,19 @@ final class Schema {
 				scopes VARCHAR(500) NOT NULL,
 				created_at BIGINT NOT NULL,
 				PRIMARY KEY (conversation_id)
+			) {$suffix}",
+			// Leads the assistant passes to the site owner (name, email, summary). Kept until the plugin is deleted.
+			"CREATE TABLE IF NOT EXISTS {$prefix}leads (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				name VARCHAR(100) NOT NULL,
+				email VARCHAR(200) NOT NULL,
+				summary TEXT NOT NULL,
+				page VARCHAR(500) NOT NULL DEFAULT '',
+				channel VARCHAR(16) NOT NULL DEFAULT 'web',
+				mailed TINYINT NOT NULL DEFAULT 0,
+				created_at BIGINT NOT NULL,
+				PRIMARY KEY (id),
+				KEY created_at (created_at)
 			) {$suffix}",
 		);
 	}

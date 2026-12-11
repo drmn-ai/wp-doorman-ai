@@ -138,7 +138,7 @@ set_option( 'doorman_ai_migrated', '0.2.0' );
 set_option( 'doorman_ai_db_version', '1' );
 page_loads( 1 );
 check( healthy(), 'a site upgraded from 0.2.0 with its jtis table missing gets it back on the next page load' );
-check( '4' === option( 'doorman_ai_db_version' ), 'the table version is recorded as 4 once every table is in place' );
+check( '5' === option( 'doorman_ai_db_version' ), 'the table version is recorded as 5 once every table is in place' );
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ), 'its conversations are kept' );
 
 // 3. A table in an old layout: jtis is rebuilt, a table with conversation data is set aside, not dropped.
@@ -196,7 +196,7 @@ set_option( 'doorman_ai_migrated', '0.2.0' );
 set_option( 'doorman_ai_db_version', '3' );
 page_loads( 4 );
 page_loads( 1 );
-check( healthy() && '4' === option( 'doorman_ai_db_version' ), 'a 0.2.2 site gets the sign-in tables on the next page load' );
+check( healthy() && '5' === option( 'doorman_ai_db_version' ), 'a 0.2.2 site gets the sign-in tables and the leads table on the next page load' );
 check( 3 === (int) q( "SELECT COUNT(*) FROM `{$new}conversations`" ) && 3 === (int) q( "SELECT COUNT(*) FROM `{$new}events`" ), 'its conversations are kept' );
 check( array() === (array) $wpdb->get_col( "SHOW TABLES LIKE '{$new}%\\_old\\_%'" ), 'no table is set aside' );
 

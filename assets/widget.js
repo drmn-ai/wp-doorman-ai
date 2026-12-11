@@ -50,6 +50,9 @@ header button { background: transparent; color: #fff; font-size: 22px; line-heig
 .me { background: var(--fd); color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
 .note { align-self: center; font-size: 12.5px; color: #6b7280; text-align: center; }
 .typing { color: #6b7280; }
+.actions { align-self: flex-start; }
+.actions button { background: var(--fd); color: #fff; border-radius: 999px; padding: 8px 14px; font-weight: 600; }
+.actions button:disabled { opacity: .55; cursor: default; }
 form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e5e7eb; background: #fff; align-items: flex-end; }
 textarea { flex: 1; resize: none; border: 1px solid #d1d5db; border-radius: 12px; padding: 9px 12px;
 	font: inherit; color: inherit; background: #fff; max-height: 110px; min-height: 40px; }
@@ -222,7 +225,7 @@ form svg { width: 18px; height: 18px; }
 				const res = await fetch( cfg.rest + 'chat', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify( { messages: chatWindow( this.history ), conversation: this.chatId } ),
+					body: JSON.stringify( { messages: chatWindow( this.history ), conversation: this.chatId, page: location.href } ),
 				} );
 				const data = await res.json();
 				const reply = data.reply || data.message || t.error;
@@ -234,6 +237,12 @@ form svg { width: 18px; height: 18px; }
 				}
 				if ( data.request && t.sent ) {
 					this.add( 'note', t.sent );
+				}
+				if ( data.lead && t.lead ) {
+					this.add( 'note', t.lead );
+				}
+				if ( Array.isArray( data.actions ) ) {
+					this.actions( data.actions );
 				}
 			} catch ( err ) {
 				typing.className = 'note';
@@ -313,8 +322,86 @@ form svg { width: 18px; height: 18px; }
 				call.bubble = null;
 			} else if ( type === 'response.function_call_arguments.done' && ev.name === 'search_site' ) {
 				this.searchSite( call, ev );
+			} else if ( type === 'response.function_call_arguments.done' ) {
+				this.capabilityTool( call, ev );
 			} else if ( type === 'error' ) {
 				this.add( 'note', t.error );
+			}
+		}
+
+		actions( list ) {
+			list.forEach( ( action ) => {
+				if ( ! action || action.type !== 'add_to_cart' || ! cartPayload( action ) ) {
+					return;
+				}
+				const row = document.createElement( 'div' );
+				row.className = 'actions';
+				const button = document.createElement( 'button' );
+				button.type = 'button';
+				button.textContent = action.label || t.addToCart || 'Add to cart';
+				button.addEventListener( 'click', () => this.addToCart( button, action ) );
+				row.appendChild( button );
+				this.log.appendChild( row );
+			} );
+			this.log.scrollTop = this.log.scrollHeight;
+		}
+
+		async addToCart( button, action ) {
+			const body = cartPayload( action );
+			if ( ! body ) {
+				this.add( 'note', t.error );
+				return;
+			}
+			button.disabled = true;
+			const headers = { 'Content-Type': 'application/json' };
+			if ( cfg.nonce ) {
+				headers[ 'X-WP-Nonce' ] = cfg.nonce;
+			}
+			try {
+				const res = await fetch( cfg.rest + 'cart/add', {
+					method: 'POST',
+					headers: headers,
+					body: JSON.stringify( body ),
+				} );
+				const data = await res.json().catch( () => ( {} ) );
+				if ( res.ok ) {
+					this.add( 'note', data.message || t.added );
+					return;
+				}
+				// A refused add stays in the chat. The link is used only when the cart code did not run.
+				const link = data.code === 'cart_unavailable' ? httpUrl( data.url ) : ( data.code === 'rest_cookie_invalid_nonce' ? httpUrl( action.url ) : '' );
+				if ( link ) {
+					window.location.assign( link );
+					return;
+				}
+				button.disabled = false;
+				this.add( 'note', data.message || t.error );
+			} catch ( err ) {
+				button.disabled = false;
+				this.add( 'note', t.error );
+			}
+		}
+
+		async capabilityTool( call, ev ) {
+			let output = { error: 'That tool is unavailable.' };
+			try {
+				const res = await fetch( cfg.rest + 'tool', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify( { name: ev.name, arguments: ev.arguments || '{}', channel: 'voice', page: location.href } ),
+				} );
+				if ( res.ok ) {
+					output = await res.json();
+				}
+			} catch ( err ) {}
+			if ( output && output.action ) {
+				this.actions( [ output.action ] );
+			}
+			const spoken = Object.assign( {}, output );
+			delete spoken.action;
+			if ( call.ws && call.ws.readyState === 1 ) {
+				call.ws.send( JSON.stringify( { type: 'conversation.item.create', item: { type: 'function_call_output', call_id: ev.call_id, output: JSON.stringify( spoken ) } } ) );
+				call.ws.send( JSON.stringify( { type: 'response.create' } ) );
 			}
 		}
 
@@ -418,6 +505,25 @@ form svg { width: 18px; height: 18px; }
 	 * Drops sentence punctuation from the end of an address, and closing brackets that have no
 	 * opening one in it: "(see https://x.com/a_(b))." keeps "https://x.com/a_(b)".
 	 */
+	/**
+	 * The body for POST /cart/add. Null when the ids or quantity are not a real add-to-cart.
+	 */
+	function httpUrl( url ) {
+		return typeof url === 'string' && /^https?:\/\//i.test( url ) ? url : '';
+	}
+
+	function cartPayload( action ) {
+		const product = parseInt( action && action.product_id, 10 );
+		const variation = parseInt( action && action.variation_id, 10 );
+		const quantity = parseInt( action && action.quantity, 10 );
+		const variationId = Number.isFinite( variation ) && variation > 0 ? variation : 0;
+		const qty = Number.isFinite( quantity ) ? quantity : 1;
+		if ( ! product || product < 1 || variation < 0 || qty < 1 || qty > 10 ) {
+			return null;
+		}
+		return { product_id: product, variation_id: variationId, quantity: qty };
+	}
+
 	function trimUrl( url ) {
 		for ( ;; ) {
 			const end = url.slice( -1 );

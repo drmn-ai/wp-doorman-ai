@@ -184,7 +184,7 @@ final class WpAccounts implements Accounts {
 	 *
 	 * @return array<int,string>
 	 */
-	private static function tracking( \WC_Order $order ): array {
+	public static function tracking( \WC_Order $order ): array {
 		$found = array();
 		// WooCommerce Shipment Tracking, and Advanced Shipment Tracking, which uses the same field.
 		foreach ( (array) $order->get_meta( '_wc_shipment_tracking_items' ) as $item ) {
