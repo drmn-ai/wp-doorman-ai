@@ -1,6 +1,26 @@
-# Testing against the Personal Agent Protocol validator
+# Testing
 
-The protocol ships a validator that acts as a test Personal Agent. It needs Node 22.18 or later.
+Doorman.ai's own repositories are under [https://github.com/drmn-ai/](https://github.com/drmn-ai/). This plugin is [wp-doorman-ai](https://github.com/drmn-ai/wp-doorman-ai). The server for a site that does not run the plugin is [doorman-server](https://github.com/drmn-ai/doorman-server).
+
+## Unit tests
+
+No WordPress is required for the core checks, including Deepgram settings, the `DOORMAN_AI_DEEPGRAM_API_KEY` override, token grant errors, and the widget's xAI and Deepgram voice protocol:
+
+```sh
+php -l doorman-ai.php
+php tests/run.php
+node tests/widget-links.test.mjs
+node tests/widget-cart.test.mjs
+node tests/widget-window.test.mjs
+node tests/widget-voice.test.mjs
+scripts/build-zip.sh
+```
+
+`php tests/wordpress/run.php /path/to/wordpress` runs the database tests against a throwaway WordPress with Doorman.ai active.
+
+## The Personal Agent Protocol validator
+
+The protocol ships a validator that acts as a test Personal Agent. It needs Node 22.18 or later. The validator lives in the protocol repository, which is not a Doorman.ai repository:
 
 ```sh
 git clone https://github.com/personal-agent-protocol/personal-agent-protocol
@@ -60,3 +80,7 @@ site, since it switches storage:
 php tests/woocommerce/orders.php /path/to/wordpress hpos
 php tests/woocommerce/orders.php /path/to/wordpress posts
 ```
+
+Those checks cover signed-in order lookup. Guest order lookup, live price and stock, and add to cart are the Deeper WooCommerce capability. Lead capture is its own capability. All three are capabilities. An add-on registers another one with `doorman_ai_register_capabilities`.
+
+Copyright (C) 2026 Arnaud Budkiewicz.

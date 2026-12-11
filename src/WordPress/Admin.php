@@ -12,6 +12,7 @@ namespace DoormanAi\WordPress;
 defined( 'ABSPATH' ) || exit;
 
 use DoormanAi\Core\Capability;
+use DoormanAi\Core\Voice;
 
 final class Admin {
 
@@ -71,11 +72,38 @@ final class Admin {
 		if ( ! empty( $input['forget_key'] ) ) {
 			$out['api_key'] = '';
 		}
+		$deepgram = isset( $input['deepgram_api_key'] ) ? trim( sanitize_text_field( (string) $input['deepgram_api_key'] ) ) : '';
+		if ( '' !== $deepgram && ! str_contains( $deepgram, '•' ) ) {
+			$out['deepgram_api_key'] = $deepgram; // An empty or masked field keeps the saved key.
+		}
+		if ( ! empty( $input['forget_deepgram_key'] ) ) {
+			$out['deepgram_api_key'] = '';
+		}
+		if ( isset( $input['voice_provider'] ) ) {
+			$out['voice_provider'] = Voice::provider( sanitize_text_field( (string) $input['voice_provider'] ) );
+		}
 		$base = isset( $input['base_url'] ) ? esc_url_raw( trim( (string) $input['base_url'] ), array( 'https' ) ) : '';
 		$out['base_url'] = '' !== $base ? untrailingslashit( $base ) : Plugin::defaults()['base_url'];
 		foreach ( array( 'model', 'voice_model', 'voice_name', 'assistant_name' ) as $field ) {
 			$value         = isset( $input[ $field ] ) ? sanitize_text_field( (string) $input[ $field ] ) : '';
 			$out[ $field ] = '' !== $value || 'assistant_name' === $field ? $value : Plugin::defaults()[ $field ];
+		}
+		foreach ( array( 'deepgram_listen_model', 'deepgram_think_model', 'deepgram_speak_model' ) as $field ) {
+			if ( ! isset( $input[ $field ] ) ) {
+				continue;
+			}
+			$value         = mb_substr( sanitize_text_field( (string) $input[ $field ] ), 0, 120 );
+			$out[ $field ] = '' !== $value ? $value : Plugin::defaults()[ $field ];
+		}
+		if ( isset( $input['deepgram_think_provider'] ) ) {
+			$out['deepgram_think_provider'] = Voice::thinkProvider( sanitize_text_field( (string) $input['deepgram_think_provider'] ) );
+		}
+		if ( isset( $input['deepgram_region'] ) ) {
+			$out['deepgram_region'] = Voice::region( sanitize_text_field( (string) $input['deepgram_region'] ) );
+		}
+		if ( isset( $input['deepgram_think_endpoint'] ) ) {
+			$endpoint = esc_url_raw( trim( (string) $input['deepgram_think_endpoint'] ), array( 'https' ) );
+			$out['deepgram_think_endpoint'] = Voice::httpsUrl( is_string( $endpoint ) ? $endpoint : '' );
 		}
 		$out['requests_email'] = sanitize_email( (string) ( $input['requests_email'] ?? '' ) );
 		$out['alerts_email']   = sanitize_email( (string) ( $input['alerts_email'] ?? '' ) );
@@ -98,6 +126,7 @@ final class Admin {
 
 		delete_transient( 'dai_overview' );
 		delete_transient( 'doorman_ai_provider_check' );
+		delete_transient( 'doorman_ai_voice_check' );
 		return $out;
 	}
 
@@ -140,7 +169,7 @@ final class Admin {
 								<p><?php echo esc_html( sprintf( __( 'Set in wp-config.php with %s.', 'doorman-ai' ), Plugin::apiKeyConstant() ) ); ?></p>
 							<?php else : ?>
 								<input id="fd-key" type="password" class="regular-text" autocomplete="off" name="<?php echo esc_attr( $name ); ?>[api_key]" value="<?php echo esc_attr( '' !== $key ? str_repeat( '•', 12 ) . substr( $key, -4 ) : '' ); ?>">
-								<p class="description"><?php echo wp_kses( __( 'An xAI key from <a href="https://console.x.ai/" target="_blank">console.x.ai</a>. It powers chat and voice, and is billed to your xAI account. It is stored in this site\'s database.', 'doorman-ai' ), array( 'a' => array( 'href' => array(), 'target' => array() ) ) ); ?></p>
+								<p class="description"><?php echo wp_kses( __( 'An xAI key from <a href="https://console.x.ai/" target="_blank">console.x.ai</a>, or a key for any OpenAI-style chat API. It powers chat. When Voice provider is xAI, it powers voice too. It is stored in this site\'s database.', 'doorman-ai' ), array( 'a' => array( 'href' => array(), 'target' => array() ) ) ); ?></p>
 								<?php if ( '' !== $key ) : ?>
 									<label><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[forget_key]" value="1"> <?php esc_html_e( 'Remove the saved key', 'doorman-ai' ); ?></label>
 								<?php endif; ?>
@@ -149,7 +178,7 @@ final class Admin {
 					</tr>
 					<?php
 					$this->text( 'model', __( 'Chat model', 'doorman-ai' ) );
-					$this->text( 'base_url', __( 'API address', 'doorman-ai' ), __( 'Any provider with an OpenAI-style chat completions API works for chat. Voice needs xAI.', 'doorman-ai' ) );
+					$this->text( 'base_url', __( 'API address', 'doorman-ai' ), __( 'Any provider with an OpenAI-style chat completions API works for chat. xAI voice needs https://api.x.ai/v1. Deepgram voice uses its own key and leaves chat on this address.', 'doorman-ai' ) );
 					?>
 				</table>
 
@@ -160,7 +189,7 @@ final class Admin {
 					$this->checkbox( 'voice_enabled', __( 'Voice', 'doorman-ai' ), __( 'Let visitors talk to the assistant', 'doorman-ai' ) );
 					$this->checkbox( 'ask_link_text', __( 'Chat links', 'doorman-ai' ), __( 'When a #doorman-chat link has no question of its own, send its text as the visitor\'s first question. To give a link its own question, end it with #doorman-chat= and the question.', 'doorman-ai' ) );
 					$this->text( 'assistant_name', __( 'Assistant name', 'doorman-ai' ), __( 'Optional. Shown in the widget and to personal agents.', 'doorman-ai' ) );
-					$this->text( 'greeting', __( 'Greeting', 'doorman-ai' ), __( 'Optional first message in the widget.', 'doorman-ai' ) );
+					$this->text( 'greeting', __( 'Greeting', 'doorman-ai' ), __( 'Optional first message in the widget. Deepgram also speaks it at the start of a voice call.', 'doorman-ai' ) );
 					$this->textarea( 'instructions', __( 'Instructions', 'doorman-ai' ), __( 'Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products.', 'doorman-ai' ) );
 					?>
 					<tr>
@@ -180,10 +209,68 @@ final class Admin {
 						),
 						__( 'Move it away from other chat bubbles, such as WhatsApp or live chat.', 'doorman-ai' )
 					);
-					$this->text( 'voice_name', __( 'Voice', 'doorman-ai' ) );
-					$this->text( 'voice_model', __( 'Voice model', 'doorman-ai' ) );
+					$this->select(
+						'voice_provider',
+						__( 'Voice provider', 'doorman-ai' ),
+						array(
+							'xai'      => __( 'xAI', 'doorman-ai' ),
+							'deepgram' => __( 'Deepgram', 'doorman-ai' ),
+						),
+						__( 'xAI uses the API key and address above. Deepgram uses its own key for voice calls. Chat stays on the provider above either way.', 'doorman-ai' )
+					);
+					$this->text( 'voice_name', __( 'Voice', 'doorman-ai' ), '', 'xai' );
+					$this->text( 'voice_model', __( 'Voice model', 'doorman-ai' ), '', 'xai' );
+					?>
+					<?php $this->deepgramKey(); ?>
+					<?php
+					$this->text( 'deepgram_listen_model', __( 'Speech model', 'doorman-ai' ), __( 'Deepgram speech-to-text model. Default nova-3. A Flux model such as flux-general-en uses the v2 API.', 'doorman-ai' ), 'deepgram' );
+					$this->select(
+						'deepgram_think_provider',
+						__( 'Think provider', 'doorman-ai' ),
+						array(
+							'open_ai'   => __( 'OpenAI (Deepgram-managed)', 'doorman-ai' ),
+							'anthropic' => __( 'Anthropic (Deepgram-managed)', 'doorman-ai' ),
+							'google'    => __( 'Google (Deepgram-managed)', 'doorman-ai' ),
+							'groq'      => __( 'Groq (Deepgram-managed)', 'doorman-ai' ),
+							'nvidia'    => __( 'NVIDIA (Deepgram-managed)', 'doorman-ai' ),
+							'deepgram'  => __( 'Deepgram', 'doorman-ai' ),
+						),
+						__( 'Who answers during the call. Managed providers are billed to your Deepgram account.', 'doorman-ai' ),
+						'deepgram'
+					);
+					$this->text( 'deepgram_think_model', __( 'Think model', 'doorman-ai' ), __( 'Model name for the think provider. Default gpt-4o-mini.', 'doorman-ai' ), 'deepgram' );
+					$this->text( 'deepgram_speak_model', __( 'Speak voice', 'doorman-ai' ), __( 'Deepgram text-to-speech voice. Default aura-2-thalia-en. A Flux voice such as flux-kit-en uses the v2 API.', 'doorman-ai' ), 'deepgram' );
+					$this->select(
+						'deepgram_region',
+						__( 'Voice region', 'doorman-ai' ),
+						array(
+							''   => __( 'Global', 'doorman-ai' ),
+							'us' => __( 'United States', 'doorman-ai' ),
+							'eu' => __( 'European Union', 'doorman-ai' ),
+							'au' => __( 'Australia', 'doorman-ai' ),
+							'in' => __( 'India', 'doorman-ai' ),
+						),
+						__( 'Where the voice call is processed. Global is wss://agent.deepgram.com.', 'doorman-ai' ),
+						'deepgram'
+					);
+					$this->text( 'deepgram_think_endpoint', __( 'Custom model address', 'doorman-ai' ), __( 'Optional. Leave empty to use the managed model above. If you paste an address, Deepgram calls it without your chat API key. Use a managed model when the address needs that key. A Deepgram think provider ignores this address.', 'doorman-ai' ), 'deepgram' );
 					?>
 				</table>
+				<script>
+				( function () {
+					var sel = document.getElementById( 'fd-voice_provider' );
+					if ( ! sel ) { return; }
+					var rows = document.querySelectorAll( '[data-voice-for]' );
+					var apply = function () {
+						var provider = sel.value === 'deepgram' ? 'deepgram' : 'xai';
+						rows.forEach( function ( row ) {
+							row.style.display = row.getAttribute( 'data-voice-for' ) === provider ? '' : 'none';
+						} );
+					};
+					sel.addEventListener( 'change', apply );
+					apply();
+				} )();
+				</script>
 
 				<h2><?php esc_html_e( 'Requests from visitors', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
@@ -279,7 +366,11 @@ final class Admin {
 
 		$key = '' !== (string) $p->setting( 'api_key' );
 		if ( ! $key ) {
-			$rows[] = array( false, __( 'AI provider', 'doorman-ai' ), __( 'Paste your API key below to turn the assistant on.', 'doorman-ai' ) );
+			$note = __( 'Paste your API key below to turn the assistant on.', 'doorman-ai' );
+			if ( Voice::PROVIDER_DEEPGRAM === $p->voiceProvider() && '' !== (string) $p->setting( 'deepgram_api_key' ) ) {
+				$note = __( 'Paste an API key below for chat. Voice uses the Deepgram key.', 'doorman-ai' );
+			}
+			$rows[] = array( false, __( 'AI provider', 'doorman-ai' ), $note );
 		} else {
 			$health = $p->health();
 			$check  = get_transient( 'doorman_ai_provider_check' );
@@ -297,8 +388,10 @@ final class Admin {
 			$rows[] = array( (bool) $check[0], __( 'AI provider', 'doorman-ai' ), esc_html( (string) $check[1] ) );
 		}
 
-		if ( $p->setting( 'voice_enabled' ) && $key && ! $p->voiceReady() ) {
-			$rows[] = array( false, __( 'Voice', 'doorman-ai' ), __( 'Voice works with xAI only for now. Set the API address to https://api.x.ai/v1 or turn voice off.', 'doorman-ai' ) );
+		if ( $p->setting( 'voice_enabled' ) && Voice::PROVIDER_DEEPGRAM === $p->voiceProvider() ) {
+			$rows[] = $this->deepgramVoiceRow();
+		} elseif ( $p->setting( 'voice_enabled' ) && $key && ! $p->voiceReady() ) {
+			$rows[] = array( false, __( 'Voice', 'doorman-ai' ), __( 'Voice works with xAI only at https://api.x.ai/v1, or choose Deepgram as the voice provider. Otherwise turn voice off.', 'doorman-ai' ) );
 		}
 		$rows[] = $this->tablesRow();
 
@@ -501,14 +594,81 @@ final class Admin {
 
 	// ---------------------------------------------------------------- fields
 
-	private function text( string $key, string $label, string $help = '' ): void {
+	/** The Deepgram key, masked like the chat key, or a note when wp-config.php defines it. */
+	private function deepgramKey(): void {
+		$p    = $this->plugin;
+		$name = Plugin::OPTION;
+		$key  = (string) $p->setting( 'deepgram_api_key' );
+		$attr = $this->voiceAttr( 'deepgram' );
+		echo '<tr' . $attr . '><th scope="row"><label for="fd-deepgram-key">' . esc_html__( 'Deepgram API key', 'doorman-ai' ) . '</label></th><td>';
+		if ( null !== Voice::constantName() ) {
+			/* translators: %s: constant name */
+			echo '<p>' . esc_html( sprintf( __( 'Set in wp-config.php with %s.', 'doorman-ai' ), Voice::KEY_CONSTANT ) ) . '</p>';
+		} else {
+			echo '<input id="fd-deepgram-key" type="password" class="regular-text" autocomplete="off" name="' . esc_attr( $name ) . '[deepgram_api_key]" value="' . esc_attr( '' !== $key ? str_repeat( '•', 12 ) . substr( $key, -4 ) : '' ) . '">';
+			echo '<p class="description">' . wp_kses( __( 'A Deepgram key from <a href="https://console.deepgram.com/" target="_blank">console.deepgram.com</a>. The server uses it to mint a short-lived voice token. The key is not sent to the browser. It is stored in this site\'s database.', 'doorman-ai' ), array( 'a' => array( 'href' => array(), 'target' => array() ) ) ) . '</p>';
+			if ( '' !== $key ) {
+				echo '<label><input type="checkbox" name="' . esc_attr( $name ) . '[forget_deepgram_key]" value="1"> ' . esc_html__( 'Remove the saved key', 'doorman-ai' ) . '</label>';
+			}
+		}
+		echo '</td></tr>';
+	}
+
+	/**
+	 * Voice readiness when Deepgram is selected. Mints a token at most once every 10 minutes,
+	 * and only reuses a verdict for the key that was tested.
+	 *
+	 * @return array{0:bool,1:string,2:string}
+	 */
+	private function deepgramVoiceRow(): array {
+		$p     = $this->plugin;
+		$label = __( 'Voice', 'doorman-ai' );
+		if ( ! $p->voiceReady() ) {
+			/* translators: %s: constant name */
+			return array( false, $label, esc_html( sprintf( __( 'Paste a Deepgram API key below, or define %s in wp-config.php.', 'doorman-ai' ), Voice::KEY_CONSTANT ) ) );
+		}
+		$mark  = $p->health()->voiceKeyMark();
+		$check = get_transient( 'doorman_ai_voice_check' );
+		if ( ! is_array( $check ) || ( $check['key'] ?? '' ) !== $mark ) {
+			$p->health()->voiceToken();
+			$check = get_transient( 'doorman_ai_voice_check' );
+		}
+		if ( ! is_array( $check ) || ( $check['key'] ?? '' ) !== $mark || empty( $check['ok'] ) ) {
+			$note = is_array( $check ) && ( $check['key'] ?? '' ) === $mark ? (string) ( $check['message'] ?? '' ) : '';
+			if ( '' === $note ) {
+				$note = __( 'Deepgram did not grant a voice token.', 'doorman-ai' );
+			}
+			return array( false, $label, esc_html( $note ) );
+		}
+		$https = 'https' === wp_parse_url( home_url(), PHP_URL_SCHEME );
+		if ( ! $https ) {
+			return array( false, $label, esc_html__( 'Deepgram accepted the key, but voice needs HTTPS before visitors can use it. Change your site address to https:// in Settings → General.', 'doorman-ai' ) );
+		}
+		$endpoint = Voice::effectiveEndpoint( (string) $p->setting( 'deepgram_think_provider' ), (string) $p->setting( 'deepgram_think_endpoint' ) );
+		if ( '' !== $endpoint ) {
+			return array( true, $label, esc_html__( 'Deepgram granted a voice token and the site uses HTTPS. The custom model address is not tested, and Deepgram calls it without your chat API key. Use a managed model when that address needs the key.', 'doorman-ai' ) );
+		}
+		return array( true, $label, esc_html( (string) $check['message'] ) );
+	}
+
+	/** Hides a settings row unless this voice provider is selected. */
+	private function voiceAttr( string $provider ): string {
+		$attr = ' data-voice-for="' . esc_attr( $provider ) . '"';
+		if ( $provider !== $this->plugin->voiceProvider() ) {
+			$attr .= ' style="display:none"';
+		}
+		return $attr;
+	}
+
+	private function text( string $key, string $label, string $help = '', string $provider = '' ): void {
 		printf(
-			'<tr><th scope="row"><label for="fd-%1$s">%2$s</label></th><td><input id="fd-%1$s" type="text" class="regular-text" name="%3$s[%1$s]" value="%4$s">%5$s</td></tr>',
+			'<tr%6$s><th scope="row"><label for="fd-%1$s">%2$s</label></th><td><input id="fd-%1$s" type="text" class="regular-text" name="%3$s[%1$s]" value="%4$s">%5$s</td></tr>',
 			esc_attr( $key ),
 			esc_html( $label ),
 			esc_attr( Plugin::OPTION ),
 			esc_attr( (string) $this->plugin->setting( $key ) ),
-			$help ? '<p class="description">' . esc_html( $help ) . '</p>' : ''
+			$help ? '<p class="description">' . esc_html( $help ) . '</p>' : '',
+			'' !== $provider ? $this->voiceAttr( $provider ) : ''
 		);
 	}
 
@@ -605,9 +765,9 @@ final class Admin {
 	/**
 	 * @param array<string,string> $choices Value => label.
 	 */
-	private function select( string $key, string $label, array $choices, string $help = '' ): void {
+	private function select( string $key, string $label, array $choices, string $help = '', string $provider = '' ): void {
 		$current = (string) $this->plugin->setting( $key );
-		echo '<tr><th scope="row"><label for="fd-' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td>';
+		echo '<tr' . ( '' !== $provider ? $this->voiceAttr( $provider ) : '' ) . '><th scope="row"><label for="fd-' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td>';
 		echo '<select id="fd-' . esc_attr( $key ) . '" name="' . esc_attr( Plugin::OPTION . '[' . $key . ']' ) . '">';
 		foreach ( $choices as $value => $text ) {
 			$value = (string) $value;
