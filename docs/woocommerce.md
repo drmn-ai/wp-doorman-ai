@@ -119,8 +119,11 @@ Consider mentioning this in your shop's privacy policy, which WordPress manages 
 ## Turning it off
 
 - **Untick Account sign-in** to stop new connections. Agents already connected keep working until the customer disconnects them.
+- **Turn off Signed-in order lookup** under **Settings → Doorman.ai → Capabilities**. Account sign-in stays on, and `orders:read` is no longer offered. This is on by default while WooCommerce is active, which is the same behavior as before the capability existed.
 - **Block an agent** by adding its host to **Blocked agents**. Its requests are refused.
 - **Deactivating WooCommerce** removes order access: connected agents keep only account:read.
+
+Guest orders are still hidden from a signed-in agent. A separate capability, **Deeper WooCommerce**, lets a visitor in the chat or on a voice call check one order by giving its number and the billing email. Both have to match. That check does not use the account connection above. See [Capabilities](capabilities.md).
 
 ## For developers
 

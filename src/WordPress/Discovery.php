@@ -140,6 +140,10 @@ final class Discovery {
 				),
 			),
 		);
+		$capabilities = $this->plugin->capabilities()->discovery();
+		if ( $capabilities ) {
+			$document['capabilities'] = $capabilities;
+		}
 		return (array) apply_filters( 'doorman_ai_poppy_json', $document );
 	}
 

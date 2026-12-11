@@ -36,10 +36,7 @@ final class Widget {
 		// The saved place, unless a theme moves it on this page. Unknown values stay bottom-right.
 		$position = Plugin::widgetPosition( (string) $this->plugin->setting( 'widget_position' ) );
 		$position = Plugin::widgetPosition( (string) apply_filters( 'doorman_ai_widget_position', $position ) );
-		wp_add_inline_script(
-			'doorman-ai-widget',
-			'window.DoormanAi = ' . wp_json_encode(
-				array(
+		$config = array(
 					'rest'     => esc_url_raw( rest_url( Plugin::NAMESPACE . '/' ) ),
 					'worklet'  => $base . 'mic-worklet.js?ver=' . DOORMAN_AI_VERSION,
 					'chat'     => $chat,
@@ -65,9 +62,15 @@ final class Widget {
 						'error'      => __( 'Something went wrong. Please try again.', 'doorman-ai' ),
 						'ended'      => __( 'Call ended.', 'doorman-ai' ),
 						'sent'       => __( 'Request sent.', 'doorman-ai' ),
+						'lead'       => __( 'Passed on to the team.', 'doorman-ai' ),
+						'addToCart'  => __( 'Add to cart', 'doorman-ai' ),
+						'added'      => __( 'Added to your cart.', 'doorman-ai' ),
 					),
-				)
-			) . ';',
+		);
+		$config = array_replace_recursive( $config, $this->plugin->capabilities()->widget() );
+		wp_add_inline_script(
+			'doorman-ai-widget',
+			'window.DoormanAi = ' . wp_json_encode( $config ) . ';',
 			'before'
 		);
 	}

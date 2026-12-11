@@ -11,6 +11,8 @@ namespace DoormanAi\WordPress;
 
 defined( 'ABSPATH' ) || exit;
 
+use DoormanAi\Core\Capability;
+
 final class Admin {
 
 	private const PAGE = 'doorman-ai';
@@ -90,6 +92,9 @@ final class Admin {
 		$out['daily_voice']   = max( 0, min( 10000, (int) ( $input['daily_voice'] ?? 40 ) ) );
 		$out['voice_minutes'] = max( 1, min( 25, (int) ( $input['voice_minutes'] ?? 5 ) ) );
 		$out['max_reply_tokens'] = max( 0, min( 16000, (int) ( $input['max_reply_tokens'] ?? 1500 ) ) );
+		$previous                 = is_array( $old['capabilities'] ?? null ) ? $old['capabilities'] : array();
+		$posted                   = is_array( $input['capabilities'] ?? null ) ? $input['capabilities'] : null;
+		$out['capabilities']      = null === $posted ? $previous : $this->plugin->capabilities()->sanitize( $posted, $previous );
 
 		delete_transient( 'dai_overview' );
 		delete_transient( 'doorman_ai_provider_check' );
@@ -213,6 +218,8 @@ final class Admin {
 					?>
 				</table>
 
+				<?php $this->capabilities(); ?>
+
 				<h2><?php esc_html_e( 'Spending limits', 'doorman-ai' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
@@ -226,6 +233,12 @@ final class Admin {
 			</form>
 
 			<?php $this->visitorRequests(); ?>
+
+			<?php
+			foreach ( $this->plugin->capabilities()->all() as $capability ) {
+				$capability->adminAfter();
+			}
+			?>
 
 			<?php $this->alerts(); ?>
 
@@ -393,6 +406,97 @@ final class Admin {
 			}
 			echo '</details>';
 		}
+	}
+
+	// ---------------------------------------------------------------- capabilities
+
+	private function capabilities(): void {
+		$registry = $this->plugin->capabilities();
+		if ( ! $registry->all() ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Capabilities', 'doorman-ai' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Each capability is its own module. Turn off any you do not want. An add-on plugin can add its own here, using the same interface, without changing Doorman.ai.', 'doorman-ai' ) . '</p>';
+		$stored = $this->plugin->setting( 'capabilities' );
+		$stored = is_array( $stored ) ? $stored : array();
+		foreach ( $registry->all() as $capability ) {
+			$id  = $capability->id();
+			$row = isset( $stored[ $id ] ) && is_array( $stored[ $id ] ) ? $stored[ $id ] : array();
+			echo '<h3 style="margin-bottom:0">' . esc_html( $capability->title() ) . '</h3>';
+			echo '<p class="description" style="margin-top:2px">' . esc_html( $this->capabilityMeta( $capability ) ) . '</p>';
+			echo '<p style="max-width:900px">' . esc_html( $capability->description() ) . '</p>';
+			if ( ! $capability->available() && '' !== $capability->requirement() ) {
+				echo '<p class="description">' . esc_html( $capability->requirement() ) . '</p>';
+			}
+			echo '<table class="form-table" role="presentation">';
+			$this->capabilityEnabled( $capability );
+			if ( $capability->available() ) {
+				foreach ( $capability->fields() as $field ) {
+					$this->capabilityField( $id, $field, $row );
+				}
+			}
+			echo '</table>';
+		}
+	}
+
+	private function capabilityMeta( Capability $capability ): string {
+		$meta       = $capability->meta();
+		$source     = 'addon' === ( $meta['source'] ?? '' ) ? __( 'Add-on', 'doorman-ai' ) : __( 'Bundled', 'doorman-ai' );
+		$tier       = (string) ( $meta['tier'] ?? '' );
+		$tier_label = match ( $tier ) {
+			'core'  => __( 'Core', 'doorman-ai' ),
+			'pro'   => __( 'Pro', 'doorman-ai' ),
+			default => $tier,
+		};
+		$bits = array( $source );
+		if ( '' !== $tier_label ) {
+			$bits[] = $tier_label;
+		}
+		return implode( ' · ', $bits );
+	}
+
+	private function capabilityEnabled( Capability $capability ): void {
+		$id   = $capability->id();
+		$name = Plugin::OPTION . '[capabilities][' . $id . '][enabled]';
+		$on   = $capability->wantsEnabled();
+		echo '<tr><th scope="row">' . esc_html__( 'Enabled', 'doorman-ai' ) . '</th><td>';
+		if ( ! $capability->available() ) {
+			echo '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( $on ? '1' : '0' ) . '">';
+			echo '<label><input type="checkbox" disabled ' . checked( $on, true, false ) . '> ' . esc_html__( 'On', 'doorman-ai' ) . '</label>';
+		} else {
+			echo '<label><input type="checkbox" name="' . esc_attr( $name ) . '" value="1" ' . checked( $on, true, false ) . '> ' . esc_html__( 'On', 'doorman-ai' ) . '</label>';
+		}
+		echo '</td></tr>';
+	}
+
+	/**
+	 * @param array{key?:string,type?:string,label?:string,help?:string} $field
+	 * @param array<string,mixed>                                        $row
+	 */
+	private function capabilityField( string $id, array $field, array $row ): void {
+		$key  = isset( $field['key'] ) ? (string) $field['key'] : '';
+		$type = isset( $field['type'] ) ? (string) $field['type'] : 'text';
+		if ( 1 !== preg_match( '/^[a-z0-9_]{1,40}$/', $key ) || ! in_array( $type, array( 'text', 'email', 'url', 'number', 'textarea' ), true ) ) {
+			return;
+		}
+		$label = isset( $field['label'] ) ? (string) $field['label'] : $key;
+		$help  = isset( $field['help'] ) ? (string) $field['help'] : '';
+		$name  = Plugin::OPTION . '[capabilities][' . $id . '][' . $key . ']';
+		$value = isset( $row[ $key ] ) && is_scalar( $row[ $key ] ) ? (string) $row[ $key ] : '';
+		echo '<tr><th scope="row"><label for="fd-cap-' . esc_attr( $id . '-' . $key ) . '">' . esc_html( $label ) . '</label></th><td>';
+		if ( 'textarea' === $type ) {
+			echo '<textarea id="fd-cap-' . esc_attr( $id . '-' . $key ) . '" class="large-text" rows="3" name="' . esc_attr( $name ) . '">' . esc_textarea( $value ) . '</textarea>';
+		} elseif ( 'number' === $type ) {
+			$shown = (int) $value > 0 ? (string) (int) $value : '';
+			echo '<input id="fd-cap-' . esc_attr( $id . '-' . $key ) . '" type="number" min="0" class="small-text" name="' . esc_attr( $name ) . '" value="' . esc_attr( $shown ) . '">';
+		} else {
+			$input = 'email' === $type || 'url' === $type ? $type : 'text';
+			echo '<input id="fd-cap-' . esc_attr( $id . '-' . $key ) . '" type="' . esc_attr( $input ) . '" class="regular-text" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '">';
+		}
+		if ( '' !== $help ) {
+			echo '<p class="description">' . esc_html( $help ) . '</p>';
+		}
+		echo '</td></tr>';
 	}
 
 	// ---------------------------------------------------------------- fields

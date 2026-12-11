@@ -19,6 +19,7 @@ Doorman.ai gives your site a concierge desk that is open to people and to their 
 * A choice of where the chat button sits: bottom right (the default), bottom left, bottom center, middle right, or middle left.
 * A Personal Agent Protocol endpoint, so a person's AI agent can find your site and ask its assistant questions.
 * Account sign-in for AI agents: a customer can connect their agent to their account, and the assistant then answers questions about their own orders (status, items, totals, shipping, and tracking) with WooCommerce. Read-only: agents can't change, cancel, or place orders.
+* Capabilities under Settings → Doorman.ai. Turn each module on or off. Signed-in order lookup, lead capture (name, email, and a short summary, emailed to you), and, with WooCommerce, a guest order check, live price and stock, and a one-click add to cart. An add-on plugin can register its own capability.
 
 Install, activate, paste an API key.
 
