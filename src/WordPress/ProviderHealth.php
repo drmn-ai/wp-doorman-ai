@@ -104,7 +104,8 @@ final class ProviderHealth {
 		$scope    = array(); // The capabilities that outage was confined to (none: the whole provider).
 		$previous = 0;       // The outage before the one this failure opens.
 		$cap      = self::capability( $channel );
-		$scoped   = in_array( $kind, self::SCOPED, true );
+		// A Deepgram grant uses its own key, so its failure stays on voice. xAI voice shares the chat key.
+		$scoped   = in_array( $kind, self::SCOPED, true ) || 'api.deepgram.com' === $error->host();
 		$state    = $this->change(
 			function ( array $state ) use ( $error, $channel, $now, $kind, $cap, $scoped, &$opened, &$during, &$scope, &$previous ): ?array {
 				$opened = false;
@@ -195,6 +196,17 @@ final class ProviderHealth {
 				if ( ! $state['broken'] && 0 === $state['streak'] && empty( $state['scoped'][ $cap ] ) ) {
 					return null;
 				}
+				// Deepgram voice and chat use different keys. A grant does not end a chat outage,
+				// and a chat reply does not end a Deepgram outage. xAI still shares one key.
+				if ( Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() ) {
+					$host = (string) ( $state['host'] ?? '' );
+					if ( 'voice' === $cap && 'api.deepgram.com' !== $host && ! in_array( 'voice', $state['caps'], true ) ) {
+						return null;
+					}
+					if ( 'text' === $cap && 'api.deepgram.com' === $host && ! in_array( 'text', $state['caps'], true ) ) {
+						return null;
+					}
+				}
 				// A voice call working says nothing about a chat model that doesn't exist, or about
 				// voice requests that keep being refused, and the other way round.
 				unset( $state['scoped'][ $cap ] );
@@ -249,9 +261,23 @@ final class ProviderHealth {
 	 * @return array{0:bool,1:string}
 	 */
 	public function check( string $channel = 'test' ): array {
-		if ( '' === (string) $this->plugin->setting( 'api_key' ) ) {
+		$chat_key = (string) $this->plugin->setting( 'api_key' );
+		$voice_only = '' === $chat_key && Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() && $this->plugin->voiceReady();
+		if ( '' === $chat_key && ! $voice_only ) {
 			// With no key the brain answers a canned line without asking anyone, which proves nothing.
 			return array( false, __( 'No API key is set. Add one under AI provider.', 'doorman-ai' ) );
+		}
+		if ( $voice_only ) {
+			$token = $this->voiceToken();
+			if ( null === $token ) {
+				$state = $this->state();
+				return array( false, sprintf(
+					/* translators: %s: what went wrong with voice calls */
+					__( 'Chat has no API key. Deepgram voice still fails. %s', 'doorman-ai' ),
+					self::describe( $state['kind'], $state['status'], 'voice', 'api.deepgram.com' )
+				) );
+			}
+			return array( true, __( 'Deepgram granted a voice token. Chat still needs an API key under AI provider.', 'doorman-ai' ) );
 		}
 		$state = $this->state();
 		if ( $state['broken'] && in_array( 'voice', $state['caps'], true ) ) {
@@ -313,7 +339,9 @@ final class ProviderHealth {
 
 	/** The hourly check while broken. */
 	public function probe(): void {
-		if ( ! $this->broken() || '' === (string) $this->plugin->setting( 'api_key' ) ) {
+		$chat_key   = (string) $this->plugin->setting( 'api_key' );
+		$voice_only = '' === $chat_key && Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() && $this->plugin->voiceReady();
+		if ( ! $this->broken() || ( '' === $chat_key && ! $voice_only ) ) {
 			return;
 		}
 		$this->check( 'probe' );
@@ -352,9 +380,11 @@ final class ProviderHealth {
 	 * Mints a Deepgram JWT. The API key stays in the Token header of this server-side request.
 	 */
 	private function deepgramToken(): ?string {
-		$key = trim( (string) $this->plugin->setting( 'deepgram_api_key' ) );
+		$mark = $this->voiceKeyMark();
+		$key  = trim( (string) $this->plugin->setting( 'deepgram_api_key' ) );
 		if ( '' === $key ) {
 			$this->failed( new ProviderError( 401, 'No Deepgram API key', 'api.deepgram.com' ), 'voice' );
+			$this->rememberVoiceCheck( false, __( 'Deepgram did not grant a voice token. No Deepgram API key is set.', 'doorman-ai' ), $mark );
 			return null;
 		}
 		$request  = Voice::grantRequest( $key );
@@ -362,10 +392,44 @@ final class ProviderHealth {
 		$token    = Voice::grantToken( is_array( $response ) ? $response : null );
 		if ( null === $token ) {
 			$this->failed( new ProviderError( is_array( $response ) ? ( $response['status'] ?? null ) : null, is_array( $response ) ? (string) ( $response['body'] ?? '' ) : '', 'api.deepgram.com' ), 'voice' );
+			$state = $this->state();
+			$this->rememberVoiceCheck(
+				false,
+				sprintf(
+					/* translators: %s: what went wrong */
+					__( 'Deepgram did not grant a voice token. %s', 'doorman-ai' ),
+					self::describe( $state['kind'], $state['status'], 'voice', 'api.deepgram.com' )
+				),
+				$mark
+			);
 			return null;
 		}
 		$this->succeeded( 'voice' );
+		$this->rememberVoiceCheck( true, __( 'Deepgram granted a short-lived voice token. Visitors can talk to the assistant.', 'doorman-ai' ), $mark );
 		return $token;
+	}
+
+	/** A hash of the Deepgram key, so a cached grant verdict is not reused for a different key. */
+	public function voiceKeyMark(): string {
+		return hash( 'sha256', (string) $this->plugin->setting( 'deepgram_api_key' ) );
+	}
+
+	/**
+	 * Writes the settings checklist only when the key is still the one that was tested.
+	 */
+	private function rememberVoiceCheck( bool $ok, string $message, string $mark ): void {
+		if ( $mark !== $this->voiceKeyMark() ) {
+			return;
+		}
+		set_transient(
+			'doorman_ai_voice_check',
+			array(
+				'key'     => $mark,
+				'ok'      => $ok,
+				'message' => $message,
+			),
+			10 * MINUTE_IN_SECONDS
+		);
 	}
 
 	private function scheduleProbe(): void {

@@ -8,9 +8,9 @@ arnaudbud@users.noreply.github.com
 # Commits Claude Code makes. The pull request's author still has to sign (or be exempt) for those commits.
 noreply@anthropic.com
 
-# Commits Cursor agents make. The pull request's author still has to sign (or be exempt) for those commits.
+# Commits GitHub links to the Cursor agent account. An unlinked email is not exempt.
+# The pull request's author still has to sign (or be exempt) for those commits.
 cursoragent
-cursoragent@cursor.com
 
 # Commits the Doorman sync app makes when it ports doorman-server changes here.
 doorman-sync@users.noreply.github.com

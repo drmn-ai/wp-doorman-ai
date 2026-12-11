@@ -408,8 +408,7 @@ final class Rest {
 			),
 			$this->plugin->capabilities()->voiceSchema( array( 'channel' => 'voice' ) )
 		);
-		$instructions = $this->plugin->chatBrain()->system( array( 'channel' => 'voice' ) )
-			. "\n\nUse the search_site tool to look up anything the site information above doesn't answer.";
+		$instructions = $this->plugin->chatBrain()->system( array( 'channel' => 'voice' ) ) . Voice::SEARCH_NOTE;
 		$greeting = trim( (string) $this->plugin->setting( 'greeting' ) );
 		if ( '' === $greeting ) {
 			/* translators: %s: site name */
@@ -432,7 +431,7 @@ final class Rest {
 					'think_model'     => (string) $this->plugin->setting( 'deepgram_think_model' ),
 					'speak_model'     => (string) $this->plugin->setting( 'deepgram_speak_model' ),
 					'think_endpoint'  => (string) $this->plugin->setting( 'deepgram_think_endpoint' ),
-					'chat_api_key'    => (string) $this->plugin->setting( 'api_key' ),
+					'think_key'       => (string) $this->plugin->setting( 'deepgram_think_key' ),
 					'greeting'        => $greeting,
 				)
 			)

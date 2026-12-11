@@ -35,6 +35,9 @@ final class Voice {
 	public const PROMPT_LIMIT   = 25000;
 	public const GREETING_LIMIT = 500;
 
+	/** Kept at the end of a capped prompt so the voice agent still knows it can search the site. */
+	public const SEARCH_NOTE = "\n\nUse the search_site tool to look up anything the site information above doesn't answer.";
+
 	public const DEFAULT_LISTEN         = 'nova-3';
 	public const DEFAULT_THINK_PROVIDER = 'open_ai';
 	public const DEFAULT_THINK_MODEL    = 'gpt-4o-mini';
@@ -97,6 +100,29 @@ final class Voice {
 
 	public static function websocket( string $region ): string {
 		return self::REGIONS[ self::region( $region ) ];
+	}
+
+	/**
+	 * The custom think address when this provider will actually use it.
+	 * Deepgram's own think provider rejects an endpoint.
+	 */
+	public static function effectiveEndpoint( string $thinkProvider, string $url ): string {
+		if ( self::PROVIDER_DEEPGRAM === self::thinkProvider( $thinkProvider ) ) {
+			return '';
+		}
+		return self::httpsUrl( $url );
+	}
+
+	/** Caps a managed prompt and keeps the site-search note when it is already on the end. */
+	public static function capPrompt( string $prompt, bool $managed ): string {
+		if ( ! $managed || mb_strlen( $prompt ) <= self::PROMPT_LIMIT ) {
+			return $prompt;
+		}
+		$note = self::SEARCH_NOTE;
+		if ( str_ends_with( $prompt, $note ) && mb_strlen( $note ) < self::PROMPT_LIMIT ) {
+			return rtrim( mb_substr( $prompt, 0, self::PROMPT_LIMIT - mb_strlen( $note ) ) ) . $note;
+		}
+		return mb_substr( $prompt, 0, self::PROMPT_LIMIT );
 	}
 
 	/** An https URL with a host and no userinfo, or empty when it is not one. A fragment is dropped. */
@@ -220,14 +246,8 @@ final class Voice {
 		$speak  = '' !== $speak ? $speak : self::DEFAULT_SPEAK;
 		$model  = '' !== $model ? $model : self::DEFAULT_THINK_MODEL;
 
-		$endpoint = self::httpsUrl( (string) ( $args['think_endpoint'] ?? '' ) );
-		if ( self::PROVIDER_DEEPGRAM === $think ) {
-			$endpoint = ''; // A deepgram think provider rejects an endpoint.
-		}
-		$prompt = (string) ( $args['instructions'] ?? '' );
-		if ( '' === $endpoint ) {
-			$prompt = mb_substr( $prompt, 0, self::PROMPT_LIMIT );
-		}
+		$endpoint = self::effectiveEndpoint( $think, (string) ( $args['think_endpoint'] ?? '' ) );
+		$prompt   = self::capPrompt( (string) ( $args['instructions'] ?? '' ), '' === $endpoint );
 		$thinkBody = array(
 			'provider'  => array(
 				'type'  => $think,
@@ -238,7 +258,8 @@ final class Voice {
 		);
 		if ( '' !== $endpoint ) {
 			$thinkBody['endpoint'] = array( 'url' => $endpoint );
-			$key                   = trim( (string) ( $args['chat_api_key'] ?? '' ) );
+			// A key saved only for this address. The site's chat API key is never copied in.
+			$key = trim( (string) ( $args['think_key'] ?? '' ) );
 			if ( '' !== $key ) {
 				$thinkBody['endpoint']['headers'] = array( 'authorization' => 'Bearer ' . $key );
 			}

@@ -70,13 +70,14 @@ define( 'DOORMAN_AI_DEEPGRAM_API_KEY', 'your-deepgram-key' );
 | Voice provider | `xai` | `xai` or `deepgram`. xAI is the default. Existing installs stay on xAI with no migration. Deepgram fields are hidden while xAI is selected. |
 | Voice | `eve` | xAI voice name. |
 | Voice model | `grok-voice-latest` | xAI voice model. |
-| Deepgram API key | empty | Used only to mint a short-lived voice token. Stored masked in the database, or read from `DOORMAN_AI_DEEPGRAM_API_KEY`. Never sent to the browser. |
+| Deepgram API key | empty | Used only to mint a short-lived voice token. Stored unchanged in the database, and masked in the settings field. Or read from `DOORMAN_AI_DEEPGRAM_API_KEY`. Never sent to the browser. |
 | Speech model | `nova-3` | Deepgram speech-to-text. A Flux model such as `flux-general-en` uses the v2 API. |
 | Think provider | `open_ai` | Who answers during a Deepgram call. `open_ai`, `anthropic`, `google`, `groq`, and `nvidia` are Deepgram-managed. `deepgram` uses a Deepgram model. |
 | Think model | `gpt-4o-mini` | Model name for that think provider. |
 | Speak voice | `aura-2-thalia-en` | Deepgram text-to-speech voice. A Flux voice such as `flux-kit-en` uses the v2 API. |
 | Voice region | Global | Which Deepgram Voice Agent socket the browser opens. The token is still minted at `https://api.deepgram.com/v1/auth/grant`. |
-| Custom model address | empty | Optional OpenAI-compatible chat completions URL for the Deepgram think step. Your chat API key is sent to Deepgram for that call, inside the session the browser opens. Leave it empty to keep the chat key on the server and use the managed model. A Deepgram think provider ignores this address. |
+| Custom model address | empty | Optional OpenAI-compatible chat completions URL. Leave it empty to use the managed model. A Deepgram think provider ignores this address. The chat API key is not sent. |
+| Custom model key | empty | Only for that address. Stored in the database and masked in the field. Sent to the browser for the call so Deepgram can use the address. |
 
 **Deepgram regions.** The browser opens one of these Voice Agent sockets. The token is still minted at `https://api.deepgram.com/v1/auth/grant`.
 
@@ -109,7 +110,7 @@ A page can override the position with the `doorman_ai_widget_position` filter. A
 | Voice calls per day | 40 | Across all visitors. Counts reset at midnight UTC. |
 | Minutes per voice call | 5 | Between 1 and 25. The widget ends the call after this long. |
 
-The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the chat provider (kept for 10 minutes), voice, the database tables, how many replies were used today, and the prompt cache for the last 7 days. With xAI, a Voice row appears only when voice is on, a chat key is saved, and the API address is not `https://api.x.ai/v1`. When xAI voice is ready, that row is absent. With Deepgram, a Voice row appears whenever voice is on. It mints a short-lived token (kept for 10 minutes; saving the settings runs it again) and stays red until the key is accepted, the site uses HTTPS, and a custom model address, if set, has a chat API key.
+The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the chat provider (kept for 10 minutes), voice, the database tables, how many replies were used today, and the prompt cache for the last 7 days. With xAI, a Voice row appears only when voice is on, a chat key is saved, and the API address is not `https://api.x.ai/v1`. When xAI voice is ready, that row is absent. With Deepgram, a Voice row appears whenever voice is on. It mints a short-lived token (kept for 10 minutes; saving the settings runs it again) and stays red until the key is accepted, the site uses HTTPS, and a custom model address that is actually used has its own model key.
 
 A Deepgram call uses one WebSocket. The server mints a JWT at `POST https://api.deepgram.com/v1/auth/grant` (`Authorization: Token`, 30 second TTL, usage::write for the core voice APIs). The browser connects to the regional socket with the `bearer` subprotocol and that token. The session then outlives the 30 second token. It sends a Settings message: 24 kHz linear16 audio in both directions (the same PCM the widget records and plays), the speech model, the think provider with the voice system prompt and the same tools as an xAI call, the speak voice, and a greeting. The widget plays binary audio frames, stops playback when the visitor barges in, shows transcripts, sends `KeepAlive` while muted, and answers `FunctionCallRequest` with `FunctionCallResponse`. Mute, the call-length cap, and tool calls work for both providers. Text chat is unchanged.
 
@@ -170,7 +171,7 @@ https://github.com/drmn-ai/wp-doorman-ai/releases/latest/download/doorman-ai.zip
 
 Report a vulnerability through [GitHub private security advisories](https://github.com/drmn-ai/wp-doorman-ai/security/advisories/new). Please do not open a public issue for a security problem.
 
-The chat API key and the Deepgram API key are administrator settings. They are not included in the plugin's public settings. The voice session endpoint returns a short-lived token. If a custom Deepgram model address is set, the chat API key is included in that session so Deepgram can call your provider. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug.
+The chat API key and the Deepgram API key are administrator settings. They are not included in the voice session. The session returns a short-lived Deepgram token. A custom model address can include its own model key, which is sent to the browser for that call. Admin saves require `manage_options` and the settings nonce. The sign-in and disconnect forms require a logged-in user and a nonce, and a person can disconnect only their own grants. Direct requests for a plugin PHP file stop at the `ABSPATH` guard. `Update URI` points at this repository so WordPress does not offer an update from WordPress.org for this slug.
 
 ## Contributing
 

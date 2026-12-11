@@ -88,7 +88,7 @@ The top of **Settings → Doorman.ai** is a checklist. A green check means that 
 | Permalinks | Pretty permalinks are on | Pick any structure other than Plain in **Settings → Permalinks**. |
 | Discovery file | `https://your-domain/.well-known/poppy.json` returns the plugin's discovery file. Shown only while the Personal Agent Protocol is on. | See [Discovery file](#discovery-file). |
 | AI provider | The plugin sends the provider one test question with your key | Check the key, the model name, and your credit with the provider. The result is kept for 10 minutes, and saving the settings runs the test again. |
-| Voice | With **xAI**, shown only when voice is on, a chat key is saved, and the API address is not `https://api.x.ai/v1`. With **Deepgram**, shown whenever voice is on. The plugin mints a token (kept for 10 minutes; saving the settings runs it again) and also checks HTTPS and, if you set one, the custom model address. | For xAI, set the API address to `https://api.x.ai/v1` or switch Voice provider to Deepgram. For Deepgram, paste a key or set `DOORMAN_AI_DEEPGRAM_API_KEY`. If the grant succeeded, use HTTPS, and add a chat API key when a custom model address is set (or clear that address to use Deepgram's managed model). |
+| Voice | With **xAI**, shown only when voice is on, a chat key is saved, and the API address is not `https://api.x.ai/v1`. With **Deepgram**, shown whenever voice is on. The plugin mints a token (kept for 10 minutes, and only for the key that was tested) and also checks HTTPS and a custom model address that is actually used. | For xAI, set the API address to `https://api.x.ai/v1` or switch Voice provider to Deepgram. For Deepgram, paste a key or set `DOORMAN_AI_DEEPGRAM_API_KEY`. If the grant succeeded, use HTTPS, and add a custom model key when that address is in use (or clear the address). |
 | Database | The plugin's tables exist and are up to date | See [Database](#database). |
 | Today | How many replies were used today, out of the daily limit | Nothing to fix; raise **Replies per day** if you need more. |
 | Prompt cache | How many prompt tokens the chat provider read from its cache over the last 7 days | Nothing to fix. Counting started with version 0.3.7. |
@@ -109,12 +109,13 @@ Under **On your website**:
 | Voice provider | `xAI` (the default) or `Deepgram`. xAI uses the API key and address under AI provider. Deepgram uses its own key, and chat stays on whatever provider you set. Deepgram's fields are hidden while xAI is selected. |
 | Voice | xAI voice name. Default `eve`. |
 | Voice model | xAI voice model. Default `grok-voice-latest`. |
-| Deepgram API key | Minted into a short-lived token for each call. Masked after save, or set with `DOORMAN_AI_DEEPGRAM_API_KEY` in `wp-config.php`, which hides the field. |
+| Deepgram API key | Minted into a short-lived token for each call. Stored as entered; the settings field is masked. Or set with `DOORMAN_AI_DEEPGRAM_API_KEY` in `wp-config.php`, which hides the field. |
 | Speech model | Deepgram speech-to-text. Default `nova-3`. |
 | Think provider / Think model | Who answers during a Deepgram call. Default is Deepgram's managed OpenAI model `gpt-4o-mini`. Other managed providers: Anthropic, Google, Groq, NVIDIA, and Deepgram's own model. |
 | Speak voice | Deepgram text-to-speech voice. Default `aura-2-thalia-en`. A Flux voice such as `flux-kit-en` uses the v2 API. |
 | Voice region | Where the Deepgram call is processed. Global, United States, European Union, Australia, or India. The token is still minted at `https://api.deepgram.com/v1/auth/grant`. |
-| Custom model address | Optional OpenAI-compatible chat completions URL. Leave it empty to use the managed model and keep the chat API key on the server. When it is set, that key is sent to Deepgram inside the call the browser opens. A Deepgram think provider ignores this address. |
+| Custom model address | Optional OpenAI-compatible chat completions URL. Leave it empty to use the managed model. A Deepgram think provider ignores this address. The chat API key is not sent. |
+| Custom model key | Only for that address. Stored in the database and masked in the field. Sent to the browser for the call. |
 
 **Deepgram regions.** Voice region chooses the Voice Agent WebSocket. Global is the default.
 
@@ -217,7 +218,7 @@ The plugin also slows down any single visitor who sends many messages in a short
 ## What leaves your site
 
 - **To your AI provider (xAI by default):** each visitor or agent question, the conversation so far, and matching text from your public pages, so the provider can write a reply. For an xAI voice call, the visitor's browser sends microphone audio straight to xAI.
-- **To Deepgram, when Voice provider is Deepgram:** your server sends the Deepgram API key only to `https://api.deepgram.com/v1/auth/grant` to mint a short-lived token. The visitor's browser then sends microphone audio, and the voice instructions, to Deepgram's Voice Agent. If you set a custom model address, the chat API key is included in that call so Deepgram can use your chat provider. With the address left empty, the chat key stays on the server.
+- **To Deepgram, when Voice provider is Deepgram:** your server sends the Deepgram API key only to `https://api.deepgram.com/v1/auth/grant` to mint a short-lived token. The visitor's browser then sends microphone audio, and the voice instructions, to Deepgram's Voice Agent. The chat API key stays on the server. If you set a custom model address and a custom model key, that model key is included in the call the browser opens.
 - **To personal agents:** the replies, and the public discovery file.
 - **From personal agents:** to check each request, the plugin fetches the agent's public identity document and keys from the address the agent gives.
 - **For a customer who connected an agent to their account:** see [WooCommerce order lookup](woocommerce.md#what-leaves-your-site).

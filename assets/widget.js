@@ -504,19 +504,25 @@ form svg { width: 18px; height: 18px; }
 		async deepgramTools( call, functions ) {
 			const list = Array.isArray( functions ) ? functions : [];
 			for ( let i = 0; i < list.length; i++ ) {
+				if ( this.call !== call ) {
+					return;
+				}
 				const fn = list[ i ];
 				if ( ! fn || fn.client_side === false || ! fn.name || call.cancelled.has( fn.id ) ) {
 					continue;
 				}
-				const output = fn.name === 'search_site' ? await this.searchResult( fn.arguments ) : await this.toolResult( fn );
+				const output = fn.name === 'search_site' ? await this.searchResult( fn.arguments ) : await this.toolResult( fn, false );
 				if ( this.call !== call || call.cancelled.has( fn.id ) ) {
 					continue;
+				}
+				if ( output && output.action ) {
+					this.actions( [ output.action ] );
 				}
 				this.sendToolResult( call, 'deepgram', fn, output );
 			}
 		}
 
-		async toolResult( ev ) {
+		async toolResult( ev, showAction ) {
 			let output = { error: 'That tool is unavailable.' };
 			try {
 				const res = await fetch( cfg.rest + 'tool', {
@@ -528,7 +534,7 @@ form svg { width: 18px; height: 18px; }
 					output = await res.json();
 				}
 			} catch ( err ) {}
-			if ( output && output.action ) {
+			if ( showAction !== false && output && output.action ) {
 				this.actions( [ output.action ] );
 			}
 			return output;

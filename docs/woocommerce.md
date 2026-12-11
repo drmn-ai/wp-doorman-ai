@@ -113,9 +113,11 @@ Those agent actions aren't built. In the website chat and on a voice call, **Dee
 
 ## What leaves your site
 
-For a customer who connected an agent, each reply to that agent is written with the customer's name, email address, and orders (as listed above), sent to the chat provider you configured (xAI at `https://api.x.ai/v1` by default) together with the question. Nothing about that account's orders is sent for visitors or agents that aren't signed in.
+For a customer who connected an agent, each reply to that agent is written with the customer's name, email address, and orders (as listed above), sent to the chat provider you configured (xAI at `https://api.x.ai/v1` by default) together with the question. That account context is sent only for a customer who connected an agent.
 
-Voice audio is separate from this lookup. With Voice provider **xAI**, the visitor's browser sends microphone audio to xAI. With **Deepgram**, your server mints a short-lived token at `https://api.deepgram.com/v1/auth/grant` and the browser sends audio to the Voice Agent WebSocket for the region you picked. The Deepgram API key stays on the server (`DOORMAN_AI_DEEPGRAM_API_KEY`, or the masked settings field). A guest order check on that call uses the same chat or voice tools as the widget, and still requires the order number and the billing email.
+A visitor who is not signed in can still check one order in the chat or on a voice call, with **Deeper WooCommerce**, when they give its number and the billing email. A successful check sends a limited summary to the provider that is answering: the items, total, shipping summary, and tracking. It does not include the billing email, phone, or street address. On a voice call that summary goes to xAI or to Deepgram, whichever Voice provider is selected.
+
+Voice audio is separate from signed-in lookup. With Voice provider **xAI**, the visitor's browser sends microphone audio to xAI. With **Deepgram**, your server mints a short-lived token at `https://api.deepgram.com/v1/auth/grant` and the browser sends audio to the Voice Agent WebSocket for the region you picked. The Deepgram API key stays on the server (`DOORMAN_AI_DEEPGRAM_API_KEY`, or the settings field, which is masked on screen and stored as entered).
 
 Consider mentioning this in your shop's privacy policy, which WordPress manages under **Settings → Privacy**.
 

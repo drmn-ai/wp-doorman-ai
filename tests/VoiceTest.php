@@ -47,7 +47,7 @@ file_put_contents(
 );
 $constantOut = array();
 $constantCode = 0;
-exec( PHP_BINARY . ' ' . escapeshellarg( $constantFile ), $constantOut, $constantCode );
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $constantFile ), $constantOut, $constantCode );
 unlink( $constantFile );
 check( 0 === $constantCode && array( 'DOORMAN_AI_DEEPGRAM_API_KEY', 'from-config' ) === $constantOut, 'defining DOORMAN_AI_DEEPGRAM_API_KEY in wp-config.php overrides the saved key' );
 
@@ -135,31 +135,34 @@ $flux = Voice::settings(
 		'think_provider' => 'deepgram',
 		'think_model'    => 'think-fast',
 		'think_endpoint' => 'https://api.example.com/v1/chat/completions',
-		'chat_api_key'   => 'chat-secret',
+		'think_key'      => 'think-secret',
 		'instructions'   => 'Hi',
 	)
 );
 check( 'v2' === $flux['agent']['listen']['provider']['version'] && 'v2' === $flux['agent']['speak']['provider']['version'], 'Flux speech and voice models use the v2 API' );
 check( ! isset( $flux['agent']['think']['endpoint'] ), 'a Deepgram think provider does not send an endpoint' );
-check( ! str_contains( (string) json_encode( $flux ), 'chat-secret' ), 'ignoring a custom endpoint also leaves the chat key out' );
+check( ! str_contains( (string) json_encode( $flux ), 'think-secret' ), 'ignoring a custom endpoint also leaves its key out' );
 
 $custom = Voice::settings(
 	array(
 		'think_provider' => 'open_ai',
 		'think_model'    => 'grok-4.7',
 		'think_endpoint' => 'https://api.x.ai/v1/chat/completions',
-		'chat_api_key'   => 'chat-secret',
+		'think_key'      => 'think-secret',
 		'instructions'   => 'Use the site.',
 		'greeting'       => str_repeat( 'Hi ', 200 ),
 	)
 );
 check( 'https://api.x.ai/v1/chat/completions' === $custom['agent']['think']['endpoint']['url'], 'a custom OpenAI-compatible address is the think endpoint' );
-check( 'Bearer chat-secret' === $custom['agent']['think']['endpoint']['headers']['authorization'], 'the chat key is sent to Deepgram only for that custom address' );
+check( 'Bearer think-secret' === $custom['agent']['think']['endpoint']['headers']['authorization'], 'only the custom model key is sent for that address' );
+check( ! str_contains( (string) json_encode( Voice::settings( array( 'think_endpoint' => 'https://api.x.ai/v1/chat/completions', 'chat_api_key' => 'chat-secret' ) ) ), 'chat-secret' ), 'the chat API key is not copied into a Deepgram session' );
 check( 500 === mb_strlen( $custom['agent']['greeting'] ), 'a spoken greeting is capped' );
 
 $long = str_repeat( 'a', Voice::PROMPT_LIMIT + 1 );
 $capped = Voice::settings( array( 'instructions' => $long ) );
 check( Voice::PROMPT_LIMIT === mb_strlen( $capped['agent']['think']['prompt'] ), 'a managed prompt is capped at Deepgram\'s limit' );
+$with_note = Voice::settings( array( 'instructions' => $long . Voice::SEARCH_NOTE ) );
+check( str_ends_with( $with_note['agent']['think']['prompt'], Voice::SEARCH_NOTE ) && mb_strlen( $with_note['agent']['think']['prompt'] ) <= Voice::PROMPT_LIMIT, 'a capped prompt keeps the site-search note' );
 $uncapped = Voice::settings( array( 'instructions' => $long, 'think_endpoint' => 'https://llm.example/v1/chat/completions' ) );
 check( Voice::PROMPT_LIMIT + 1 === mb_strlen( $uncapped['agent']['think']['prompt'] ), 'a custom endpoint keeps a longer prompt' );
 check( ! isset( $uncapped['agent']['think']['endpoint']['headers'] ), 'a custom endpoint without a chat key sends no authorization header' );
