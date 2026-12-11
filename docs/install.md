@@ -21,7 +21,8 @@ You need:
 | HTTPS | Your site address in **Settings → General** starts with `https://` | Voice and personal agents need it. Chat works without it. |
 | Permalinks | Any structure other than **Plain** in **Settings → Permalinks** | Personal agents need it. |
 | Domain name | The site answers on a real domain, not a bare IP address | Personal agents need it. |
-| AI provider key | An xAI API key from [console.x.ai](https://console.x.ai/), with credit on the account | Chat, voice, and agent replies are billed to that account. |
+| AI provider key | An API key for an OpenAI-style chat API. An xAI key from [console.x.ai](https://console.x.ai/) also powers xAI voice. | Chat and agent replies are billed to that account. xAI voice is too, when Voice provider is xAI. |
+| Deepgram key | Only for Deepgram voice. A key from [console.deepgram.com](https://console.deepgram.com/), or `DOORMAN_AI_DEEPGRAM_API_KEY` in `wp-config.php`. | Voice calls are billed to that Deepgram account. The key stays on the server. |
 | Database rights | The WordPress database user can create and change tables | The plugin creates its own tables. See [Database](#database) if it can't. |
 
 ## 1. Get the plugin zip
@@ -76,7 +77,7 @@ The top of **Settings → Doorman.ai** is a checklist. A green check means that 
 | Permalinks | Pretty permalinks are on | Pick any structure other than Plain in **Settings → Permalinks**. |
 | Discovery file | `https://your-domain/.well-known/poppy.json` returns the plugin's discovery file. Shown only while the Personal Agent Protocol is on. | See [Discovery file](#discovery-file). |
 | AI provider | The plugin sends the provider one test question with your key | Check the key, the model name, and your credit with the provider. The result is kept for 10 minutes, and saving the settings runs the test again. |
-| Voice | Only shown when voice is on but the API address isn't xAI | Set the API address to `https://api.x.ai/v1`, or turn voice off. |
+| Voice | Shown when voice is on but the selected provider is not ready. For xAI, the API address is not `https://api.x.ai/v1`. For Deepgram, the key is missing or a token grant failed. | For xAI, set the API address to `https://api.x.ai/v1` or switch Voice provider to Deepgram. For Deepgram, paste a key or set `DOORMAN_AI_DEEPGRAM_API_KEY`. |
 | Database | The plugin's tables exist and are up to date | See [Database](#database). |
 | Today | How many replies were used today, out of the daily limit | Nothing to fix; raise **Replies per day** if you need more. |
 
@@ -87,14 +88,21 @@ Under **On your website**:
 | Setting | What it does |
 |---|---|
 | Chat | Shows the chat assistant to visitors. On by default. |
-| Voice | Lets visitors talk to the assistant. On by default. Voice appears only when the site is served over HTTPS and the API address is xAI's. |
+| Voice | Lets visitors talk to the assistant. On by default. The button appears only over HTTPS, and only when the selected voice provider is ready. |
 | Assistant name | Optional. Shown in the widget and to personal agents. Without it, the widget is titled "*Your site name* assistant". |
 | Greeting | Optional first message in the widget. Without it: "Hi! Ask me anything about *your site name*." |
 | Instructions | Optional. Tone, opening hours, what to recommend, what never to say. The assistant already answers from your pages, posts, and products. |
 | Color | The widget's color. Also used for the main button on the sign-in pages. |
 | Widget position | Where the chat button sits: bottom right (the default), bottom left, bottom center, middle right, or middle left. Use it to move the button clear of another chat bubble, such as WhatsApp or live chat. On a narrow screen the middle positions drop to the bottom of that side. |
-| Voice | The voice's name. Default `eve`. |
-| Voice model | Default `grok-voice-latest`. |
+| Voice provider | `xAI` (the default) or `Deepgram`. xAI uses the API key and address under AI provider. Deepgram uses its own key, and chat stays on whatever provider you set. Deepgram's fields are hidden while xAI is selected. |
+| Voice | xAI voice name. Default `eve`. |
+| Voice model | xAI voice model. Default `grok-voice-latest`. |
+| Deepgram API key | Minted into a short-lived token for each call. Masked after save, or set with `DOORMAN_AI_DEEPGRAM_API_KEY` in `wp-config.php`, which hides the field. |
+| Speech model | Deepgram speech-to-text. Default `nova-3`. |
+| Think provider / Think model | Who answers during a Deepgram call. Default is Deepgram's managed OpenAI model `gpt-4o-mini`. |
+| Speak voice | Deepgram voice. Default `aura-2-thalia-en`. |
+| Voice region | Where the Deepgram call is processed. Global, United States, European Union, Australia, or India. |
+| Custom model address | Optional. An OpenAI-compatible chat completions URL. Your chat API key is sent to Deepgram for that call. Leave it empty to use the managed model and keep the chat key on the server. |
 
 The widget appears on every page of the public site. Its header says it's an AI assistant and that answers may contain mistakes.
 
@@ -109,7 +117,7 @@ The widget appears on every page of the public site. Its header says it's an AI 
 <button class="doorman-ai-open">Chat with us</button>
 ```
 
-**Voice calls.** When a visitor clicks **Talk**, the browser asks for the microphone. Your server asks xAI for a short-lived token, and the visitor's browser then sends audio straight to xAI. The voice assistant can search your site's public content while it talks. The call ends on its own after **Minutes per voice call**.
+**Voice calls.** When a visitor clicks **Talk**, the browser asks for the microphone. Your server asks the voice provider for a short-lived token, and the visitor's browser then sends audio straight to that provider. With xAI, that is a realtime session. With Deepgram, it is one Voice Agent WebSocket: the browser sends 24 kHz audio, and Deepgram runs speech-to-text, the think model, and the voice. The assistant can search your site's public content and use the same tools as chat while it talks. **Mute** stops the microphone. The call ends on its own after **Minutes per voice call**. Chat keeps using the AI provider under **AI provider**, even when voice uses Deepgram.
 
 **Hiding the widget.** A developer can hide it on some pages with the `doorman_ai_show_widget` filter:
 
@@ -184,7 +192,8 @@ The plugin also slows down any single visitor who sends many messages in a short
 
 ## What leaves your site
 
-- **To your AI provider (xAI by default):** each visitor or agent question, the conversation so far, and matching text from your public pages, so the provider can write a reply. For a voice call, the visitor's browser sends microphone audio straight to the provider.
+- **To your AI provider (xAI by default):** each visitor or agent question, the conversation so far, and matching text from your public pages, so the provider can write a reply. For an xAI voice call, the visitor's browser sends microphone audio straight to xAI.
+- **To Deepgram, when Voice provider is Deepgram:** your server sends the Deepgram API key only to `https://api.deepgram.com/v1/auth/grant` to mint a short-lived token. The visitor's browser then sends microphone audio, and the voice instructions, to Deepgram's Voice Agent. If you set a custom model address, the chat API key is included in that call so Deepgram can use your chat provider. With the address left empty, the chat key stays on the server.
 - **To personal agents:** the replies, and the public discovery file.
 - **From personal agents:** to check each request, the plugin fetches the agent's public identity document and keys from the address the agent gives.
 - **For a customer who connected an agent to their account:** see [WooCommerce order lookup](woocommerce.md#what-leaves-your-site).
@@ -221,7 +230,7 @@ If the **Discovery file** row is red:
 
 ### No voice button
 
-The button appears only with HTTPS, the xAI API address, a saved key, and **Voice** ticked. Once **Voice calls per day** is reached, calls are refused and visitors are pointed to the chat until the count resets at midnight UTC.
+The button appears only with HTTPS and **Voice** ticked, plus either an xAI API address and chat key (Voice provider **xAI**) or a Deepgram key (Voice provider **Deepgram**). Once **Voice calls per day** is reached, calls are refused and visitors are pointed to the chat until the count resets at midnight UTC. The Status **Voice** row says which of those is missing. With Deepgram it also tries to mint a token, so a rejected key shows there.
 
 ## Not available yet
 

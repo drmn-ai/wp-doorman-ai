@@ -14,6 +14,7 @@ namespace DoormanAi\WordPress;
 defined( 'ABSPATH' ) || exit;
 
 use DoormanAi\Core\ProviderError;
+use DoormanAi\Core\Voice;
 
 final class ProviderHealth {
 
@@ -328,6 +329,9 @@ final class ProviderHealth {
 	 * @return string|null The token, or null when the provider didn't give one.
 	 */
 	public function voiceToken(): ?string {
+		if ( Voice::PROVIDER_DEEPGRAM === $this->plugin->voiceProvider() ) {
+			return $this->deepgramToken();
+		}
 		$base     = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
 		$response = $this->plugin->http()->postJson(
 			$base . '/realtime/client_secrets',
@@ -335,9 +339,29 @@ final class ProviderHealth {
 			array( 'expires_after' => array( 'seconds' => 120 ) ),
 			15
 		);
-		$token = $response && 200 === $response['status'] ? ( json_decode( $response['body'], true )['value'] ?? null ) : null;
-		if ( ! is_string( $token ) || '' === $token ) {
-			$this->failed( new ProviderError( $response['status'] ?? null, (string) ( $response['body'] ?? '' ), (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
+		$token = Voice::xaiToken( is_array( $response ) ? $response : null );
+		if ( null === $token ) {
+			$this->failed( new ProviderError( is_array( $response ) ? ( $response['status'] ?? null ) : null, is_array( $response ) ? (string) ( $response['body'] ?? '' ) : '', (string) wp_parse_url( $base, PHP_URL_HOST ) ), 'voice' );
+			return null;
+		}
+		$this->succeeded( 'voice' );
+		return $token;
+	}
+
+	/**
+	 * Mints a Deepgram JWT. The API key stays in the Token header of this server-side request.
+	 */
+	private function deepgramToken(): ?string {
+		$key = trim( (string) $this->plugin->setting( 'deepgram_api_key' ) );
+		if ( '' === $key ) {
+			$this->failed( new ProviderError( 401, 'No Deepgram API key', 'api.deepgram.com' ), 'voice' );
+			return null;
+		}
+		$request  = Voice::grantRequest( $key );
+		$response = $this->plugin->http()->postJson( $request['url'], $request['headers'], $request['body'], 15 );
+		$token    = Voice::grantToken( is_array( $response ) ? $response : null );
+		if ( null === $token ) {
+			$this->failed( new ProviderError( is_array( $response ) ? ( $response['status'] ?? null ) : null, is_array( $response ) ? (string) ( $response['body'] ?? '' ) : '', 'api.deepgram.com' ), 'voice' );
 			return null;
 		}
 		$this->succeeded( 'voice' );

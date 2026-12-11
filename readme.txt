@@ -4,7 +4,7 @@ Tags: chatbot, voice, ai, agents, assistant
 Requires at least: 6.4
 Tested up to: 6.9
 Requires PHP: 8.1
-Stable tag: 0.3.7
+Stable tag: 0.3.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,7 +15,7 @@ A chat and voice assistant for your visitors, and a Personal Agent Protocol endp
 Doorman.ai gives your site a concierge desk that is open to people and to their AI agents.
 
 * Chat for visitors, answered from your pages, posts, and products.
-* Voice for visitors, using xAI's Grok Voice API.
+* Voice for visitors, using xAI's Grok Voice API or Deepgram's Voice Agent API.
 * A choice of where the chat button sits: bottom right (the default), bottom left, bottom center, middle right, or middle left.
 * A Personal Agent Protocol endpoint, so a person's AI agent can find your site and ask its assistant questions.
 * Account sign-in for AI agents: a customer can connect their agent to their account, and the assistant then answers questions about their own orders (status, items, totals, shipping, and tracking) with WooCommerce. Read-only: agents can't change, cancel, or place orders.
@@ -30,9 +30,10 @@ Copyright (C) 2026 Arnaud Budkiewicz.
 This plugin sends data to the AI provider you configure, by default xAI (https://x.ai).
 
 * When a visitor or a personal agent asks a question, the conversation and matching text from your public pages are sent to the provider's chat API to write a reply.
-* When a visitor starts a voice call, your server asks the provider for a short-lived token, and the visitor's browser then sends microphone audio directly to the provider.
+* When a visitor starts a voice call with xAI, your server asks xAI for a short-lived token, and the visitor's browser then sends microphone audio directly to xAI.
+* When Voice provider is Deepgram (https://deepgram.com), your server asks Deepgram for a short-lived token at https://api.deepgram.com/v1/auth/grant. The Deepgram API key stays on the server. The visitor's browser then connects to Deepgram's Voice Agent and sends microphone audio there. Chat still uses the AI provider configured above.
 
-See https://x.ai for xAI's terms of service and privacy policy.
+See https://x.ai for xAI's terms of service and privacy policy, and https://deepgram.com for Deepgram's.
 
 When a personal agent contacts your site, the plugin fetches that agent's public identity document and keys from the address the agent gives, to verify its requests.
 
@@ -60,6 +61,12 @@ Doorman.ai is the new name of Open Concierge. WordPress sees it as a new plugin,
 Personal agents find the new endpoint through /.well-known/poppy.json on their next visit. An OPEN_CONCIERGE_API_KEY constant in wp-config.php keeps working; DOORMAN_AI_API_KEY is the new name.
 
 == Changelog ==
+
+= 0.3.8 =
+* Voice can use Deepgram's Voice Agent API as well as xAI. Choose it under Settings → Doorman.ai → Voice provider. xAI stays the default, so existing voice setups keep working.
+* A Deepgram API key can be saved on the settings page, where it is masked after saving, or defined as DOORMAN_AI_DEEPGRAM_API_KEY in wp-config.php. The browser only receives a short-lived token.
+* Deepgram settings cover the speech model (default nova-3), the think provider and model, the Aura voice (default aura-2-thalia-en), the voice region, and an optional custom OpenAI-compatible model address. Those fields stay hidden while xAI is selected.
+* The Status checklist mints a Deepgram token when Deepgram is the voice provider, so a bad key shows up there.
 
 = 0.3.7 =
 * Cheaper replies with the AI provider's prompt cache. The instructions and site information now come first and stay the same on every request, so xAI (and OpenAI) bill them at the lower cached rate after the first message. The pages found for each question go just before the latest message instead of inside the instructions.

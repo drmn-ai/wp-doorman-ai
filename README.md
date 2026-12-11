@@ -15,7 +15,7 @@ The assistant runs inside WordPress. It does not ship with a customer hostname, 
 | HTTPS | Required for voice and for personal agents. Chat works without it. |
 | Permalinks | Any structure other than Plain, for personal agents |
 | Domain name | A real hostname, not a bare IP address, for personal agents |
-| AI provider | An API key for an OpenAI-style chat completions API. Voice currently needs xAI. |
+| AI provider | An API key for an OpenAI-style chat completions API. Voice uses xAI, or Deepgram when that voice provider is selected. |
 | Database | The WordPress database user must be allowed to create and alter tables |
 | WooCommerce | Optional. Turns on read-only order lookup for a signed-in agent, and the deeper shop capability (guest order check, live price and stock, add to cart) |
 
@@ -42,27 +42,41 @@ define( 'DOORMAN_AI_API_KEY', 'your-key' );
 // define( 'OPEN_CONCIERGE_API_KEY', 'your-key' );
 ```
 
+The Deepgram voice key has its own constant. When it is defined, the Deepgram key field is hidden. Chat still uses the constant above.
+
+```php
+define( 'DOORMAN_AI_DEEPGRAM_API_KEY', 'your-deepgram-key' );
+```
+
 ### AI provider
 
 | Setting | Default | What it does |
 |---|---|---|
-| API key | empty | The provider key. Stored in the database, or read from the constant above. The field shows only the last four characters after it is saved. |
+| API key | empty | The chat provider key. Stored in the database, or read from `DOORMAN_AI_API_KEY`. The field shows only the last four characters after it is saved. With Voice provider set to xAI, this key also powers voice. |
 | Chat model | `grok-4.7` | Model name sent to the chat completions API. |
-| API address | `https://api.x.ai/v1` | Any provider with an OpenAI-style `POST {address}/chat/completions` works for chat. Voice needs xAI (`https://api.x.ai/v1`). HTTPS only. |
+| API address | `https://api.x.ai/v1` | Any provider with an OpenAI-style `POST {address}/chat/completions` works for chat. xAI voice needs `https://api.x.ai/v1`. Deepgram voice leaves chat on this address. HTTPS only. |
 
 ### On your website
 
 | Setting | Default | What it does |
 |---|---|---|
 | Chat | on | Shows the chat assistant to visitors. |
-| Voice | on | Lets visitors talk to the assistant. Shown only over HTTPS, with a key, when the API address is xAI. |
+| Voice | on | Lets visitors talk to the assistant. Shown only over HTTPS, when the selected voice provider is ready. |
 | Assistant name | empty | Shown in the widget and to personal agents. Without it, the widget is titled "*site name* assistant". |
 | Greeting | empty | First message in the widget. Without it: "Hi! Ask me anything about *site name*." |
 | Instructions | empty | Tone, hours, what to recommend, what never to say. The assistant already answers from public pages, posts, and products. |
 | Color | `#1f2937` | Widget color, and the main button on the sign-in pages. |
 | Widget position | Bottom right | Bottom right, bottom left, bottom center, middle right, or middle left. On a narrow screen the middle positions drop to the bottom of that side. |
-| Voice | `eve` | Voice name. |
-| Voice model | `grok-voice-latest` | Voice model. |
+| Voice provider | `xai` | `xai` or `deepgram`. xAI is the default. Existing installs stay on xAI with no migration. Deepgram fields are hidden while xAI is selected. |
+| Voice | `eve` | xAI voice name. |
+| Voice model | `grok-voice-latest` | xAI voice model. |
+| Deepgram API key | empty | Used only to mint a short-lived voice token. Stored masked in the database, or read from `DOORMAN_AI_DEEPGRAM_API_KEY`. Never sent to the browser. |
+| Speech model | `nova-3` | Deepgram speech-to-text. A Flux model such as `flux-general-en` uses the v2 API. |
+| Think provider | `open_ai` | Who answers during a Deepgram call. `open_ai`, `anthropic`, `google`, `groq`, and `nvidia` are Deepgram-managed. `deepgram` uses a Deepgram model. |
+| Think model | `gpt-4o-mini` | Model name for that think provider. |
+| Speak voice | `aura-2-thalia-en` | Deepgram text-to-speech voice. A Flux voice such as `flux-kit-en` uses the v2 API. |
+| Voice region | Global | `wss://agent.deepgram.com/v1/agent/converse`, or the United States, European Union, Australia, or India endpoint. |
+| Custom model address | empty | Optional OpenAI-compatible chat completions URL for the Deepgram think step. Your chat API key is sent to Deepgram for that call, inside the session the browser opens. Leave it empty to keep the chat key on the server and use the managed model. |
 
 A page can override the position with the `doorman_ai_widget_position` filter. Any link to `#doorman-chat`, or any element with the class `doorman-ai-open`, opens the chat.
 
@@ -85,7 +99,9 @@ A page can override the position with the `doorman_ai_widget_position` filter. A
 | Voice calls per day | 40 | Across all visitors. Counts reset at midnight UTC. |
 | Minutes per voice call | 5 | Between 1 and 25. The widget ends the call after this long. |
 
-The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the provider, voice, the database tables, and how many replies were used today.
+The Status checklist at the top of the settings page reports HTTPS, permalinks, the discovery file, a test question to the provider, voice, the database tables, and how many replies were used today. With xAI, the voice row appears when voice is on but the API address is not xAI. With Deepgram, the voice row mints a short-lived token (cached for 10 minutes) and reports whether the key was accepted.
+
+A Deepgram call uses one WebSocket. The server mints a JWT at `POST https://api.deepgram.com/v1/auth/grant` (`Authorization: Token`, 30 second TTL). The browser connects to the Voice Agent socket with the `bearer` subprotocol and that token, then sends a Settings message: 24 kHz linear16 audio in both directions (the same PCM the widget records and plays), the speech model, the think provider with the voice system prompt and the same tools as an xAI call, the speak voice, and a greeting. The widget plays binary audio frames, stops playback when the visitor barges in, shows transcripts, sends `KeepAlive` while muted, and answers `FunctionCallRequest` with `FunctionCallResponse`. Mute, the call-length cap, and tool calls work for both providers. Text chat is unchanged.
 
 ### Capabilities
 
@@ -116,6 +132,7 @@ php -l doorman-ai.php          # and the other PHP files
 php tests/run.php              # core unit tests, no WordPress
 node tests/widget-links.test.mjs  # how the chat widget cuts links out of replies
 node tests/widget-cart.test.mjs   # the add-to-cart payload the widget posts
+node tests/widget-voice.test.mjs  # xAI and Deepgram voice protocol helpers
 ```
 
 `php tests/wordpress/run.php /path/to/wordpress` runs the database tests against a throwaway WordPress with Doorman.ai active. `tests/e2e/` and `tests/woocommerce/orders.php` need that kind of site too. See [docs/TESTING.md](docs/TESTING.md).

@@ -17,6 +17,7 @@ use DoormanAi\Core\Lead;
 use DoormanAi\Core\PapError;
 use DoormanAi\Core\ShopCatalog;
 use DoormanAi\Core\ToolRunner;
+use DoormanAi\Core\Voice;
 use DoormanAi\WordPress\Capabilities\LeadCapture;
 use DoormanAi\WordPress\Capabilities\WooShop;
 
@@ -387,52 +388,53 @@ final class Rest {
 					: __( 'Voice isn\'t available right now. Please use the chat instead.', 'doorman-ai' )
 			);
 		}
-		$base = rtrim( (string) $this->plugin->setting( 'base_url' ), '/' );
-		return $this->ok(
+		$tools = array_merge(
 			array(
-				'url'         => 'wss://' . wp_parse_url( $base, PHP_URL_HOST ) . '/v1/realtime?model=' . rawurlencode( (string) $this->plugin->setting( 'voice_model' ) ),
-				'token'       => $token,
-				'max_seconds' => 60 * max( 1, (int) $this->plugin->setting( 'voice_minutes' ) ),
-				'session'     => array(
-					'voice'          => (string) $this->plugin->setting( 'voice_name' ),
-					'instructions'   => $this->plugin->chatBrain()->system( array( 'channel' => 'voice' ) )
-						. "\n\nUse the search_site tool to look up anything the site information above doesn't answer.",
-					'turn_detection' => array( 'type' => 'server_vad' ),
-					'audio'          => array(
-						'input'  => array(
-							'format' => array(
-								'type' => 'audio/pcm',
-								'rate' => 24000,
+				array(
+					'type'        => 'function',
+					'name'        => 'search_site',
+					'description' => 'Search this website\'s pages, posts, and products. Returns the best matching pages with their text.',
+					'parameters'  => array(
+						'type'       => 'object',
+						'properties' => array(
+							'query' => array(
+								'type'        => 'string',
+								'description' => 'A few keywords',
 							),
 						),
-						'output' => array(
-							'format' => array(
-								'type' => 'audio/pcm',
-								'rate' => 24000,
-							),
-						),
-					),
-					'tools'          => array_merge(
-						array(
-							array(
-								'type'        => 'function',
-								'name'        => 'search_site',
-								'description' => 'Search this website\'s pages, posts, and products. Returns the best matching pages with their text.',
-								'parameters'  => array(
-									'type'       => 'object',
-									'properties' => array(
-										'query' => array(
-											'type'        => 'string',
-											'description' => 'A few keywords',
-										),
-									),
-									'required'   => array( 'query' ),
-								),
-							),
-						),
-						$this->plugin->capabilities()->voiceSchema( array( 'channel' => 'voice' ) )
+						'required'   => array( 'query' ),
 					),
 				),
+			),
+			$this->plugin->capabilities()->voiceSchema( array( 'channel' => 'voice' ) )
+		);
+		$instructions = $this->plugin->chatBrain()->system( array( 'channel' => 'voice' ) )
+			. "\n\nUse the search_site tool to look up anything the site information above doesn't answer.";
+		$greeting = trim( (string) $this->plugin->setting( 'greeting' ) );
+		if ( '' === $greeting ) {
+			/* translators: %s: site name */
+			$greeting = sprintf( __( 'Hi! How can I help you with %s?', 'doorman-ai' ), $this->plugin->siteName() );
+		}
+		return $this->ok(
+			Voice::clientConfig(
+				array(
+					'provider'        => $this->plugin->voiceProvider(),
+					'token'           => $token,
+					'max_minutes'     => (int) $this->plugin->setting( 'voice_minutes' ),
+					'chat_host'       => (string) wp_parse_url( (string) $this->plugin->setting( 'base_url' ), PHP_URL_HOST ),
+					'voice_model'     => (string) $this->plugin->setting( 'voice_model' ),
+					'voice_name'      => (string) $this->plugin->setting( 'voice_name' ),
+					'instructions'    => $instructions,
+					'tools'           => $tools,
+					'region'          => (string) $this->plugin->setting( 'deepgram_region' ),
+					'listen_model'    => (string) $this->plugin->setting( 'deepgram_listen_model' ),
+					'think_provider'  => (string) $this->plugin->setting( 'deepgram_think_provider' ),
+					'think_model'     => (string) $this->plugin->setting( 'deepgram_think_model' ),
+					'speak_model'     => (string) $this->plugin->setting( 'deepgram_speak_model' ),
+					'think_endpoint'  => (string) $this->plugin->setting( 'deepgram_think_endpoint' ),
+					'chat_api_key'    => (string) $this->plugin->setting( 'api_key' ),
+					'greeting'        => $greeting,
+				)
 			)
 		);
 	}

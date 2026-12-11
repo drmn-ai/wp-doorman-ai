@@ -18,6 +18,7 @@ use DoormanAi\Core\ChatBrain;
 use DoormanAi\Core\Conversations;
 use DoormanAi\Core\Schema;
 use DoormanAi\Core\SessionVerifier;
+use DoormanAi\Core\Voice;
 use DoormanAi\WordPress\Capabilities\LeadCapture;
 use DoormanAi\WordPress\Capabilities\OrdersLookup;
 use DoormanAi\WordPress\Capabilities\WooShop;
@@ -113,6 +114,14 @@ final class Plugin {
 			'model'          => 'grok-4.7',
 			'voice_model'    => 'grok-voice-latest',
 			'voice_name'     => 'eve',
+			'voice_provider' => Voice::PROVIDER_XAI,
+			'deepgram_api_key' => '',
+			'deepgram_listen_model' => Voice::DEFAULT_LISTEN,
+			'deepgram_think_provider' => Voice::DEFAULT_THINK_PROVIDER,
+			'deepgram_think_model' => Voice::DEFAULT_THINK_MODEL,
+			'deepgram_speak_model' => Voice::DEFAULT_SPEAK,
+			'deepgram_region' => '',
+			'deepgram_think_endpoint' => '',
 			'agents_enabled' => 1,
 			'signin_enabled' => 1,
 			'chat_enabled'   => 1,
@@ -154,6 +163,9 @@ final class Plugin {
 		if ( 'api_key' === $key && null !== self::apiKeyConstant() ) {
 			return (string) constant( self::apiKeyConstant() );
 		}
+		if ( 'deepgram_api_key' === $key && null !== Voice::constantName() ) {
+			return Voice::apiKey( (string) constant( Voice::constantName() ), '' );
+		}
 		return $settings[ $key ] ?? null;
 	}
 
@@ -184,9 +196,23 @@ final class Plugin {
 			&& str_contains( $this->domain(), '.' );
 	}
 
+	/** `xai` (the default, including installs saved before this setting existed) or `deepgram`. */
+	public function voiceProvider(): string {
+		return Voice::provider( (string) $this->setting( 'voice_provider' ) );
+	}
+
+	/**
+	 * Voice is on, and the selected provider can take a call.
+	 * xAI needs the chat key and https://api.x.ai. Deepgram needs its own key. Chat is unchanged.
+	 */
 	public function voiceReady(): bool {
-		$ready = (bool) $this->setting( 'voice_enabled' ) && '' !== (string) $this->setting( 'api_key' )
-			&& 'api.x.ai' === wp_parse_url( (string) $this->setting( 'base_url' ), PHP_URL_HOST );
+		$ready = Voice::ready(
+			$this->voiceProvider(),
+			(bool) $this->setting( 'voice_enabled' ),
+			(string) $this->setting( 'api_key' ),
+			(string) wp_parse_url( (string) $this->setting( 'base_url' ), PHP_URL_HOST ),
+			(string) $this->setting( 'deepgram_api_key' )
+		);
 		return (bool) apply_filters( 'doorman_ai_voice_ready', $ready );
 	}
 

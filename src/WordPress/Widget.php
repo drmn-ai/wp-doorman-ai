@@ -60,6 +60,8 @@ final class Widget {
 						'connecting' => __( 'Connecting…', 'doorman-ai' ),
 						'listening'  => __( 'Listening. Go ahead.', 'doorman-ai' ),
 						'mic'        => __( 'Allow the microphone to talk with the assistant.', 'doorman-ai' ),
+						'mute'       => __( 'Mute', 'doorman-ai' ),
+						'unmute'     => __( 'Unmute', 'doorman-ai' ),
 						'error'      => __( 'Something went wrong. Please try again.', 'doorman-ai' ),
 						'ended'      => __( 'Call ended.', 'doorman-ai' ),
 						'sent'       => __( 'Request sent.', 'doorman-ai' ),
