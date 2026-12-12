@@ -99,6 +99,12 @@ final class Lead {
 		return 1 === preg_match( '/^[^\s@]+@[^\s@]+\.[^\s@]+$/', $email );
 	}
 
+	/** True when a visitor message contains this exact address (any letter case). Stops the model inventing one. */
+	public static function emailWasGiven( string $email, string $userText ): bool {
+		$email = strtolower( trim( $email ) );
+		return '' !== $email && str_contains( strtolower( $userText ), $email );
+	}
+
 	/**
 	 * An http(s) address for a product link. The query is kept, so a plain permalink such as
 	 * `/?product=shirt` still points at the product. The fragment and any user info are dropped.

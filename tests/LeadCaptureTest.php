@@ -63,6 +63,9 @@ check( 'https://shop.example/shirts' === Lead::page( 'https://shop.example/shirt
 check( 'https://shop.example/checkout/order-received/12/' === Lead::page( 'https://shop.example/checkout/order-received/12/?key=wc_order_secret#thanks' ), 'an order key and a fragment are not kept with a lead' );
 check( '' === Lead::page( 'http://user:secret@shop.example/' ) && '' === Lead::page( 'javascript:alert(1)' ) && '' === Lead::page( '/shirts' ), 'credentials, other schemes, and relative urls are dropped' );
 
+check( Lead::emailWasGiven( 'ada@example.com', 'please use ADA@example.com' ), 'an email the visitor typed is accepted in any letter case' );
+check( ! Lead::emailWasGiven( 'ada@example.com', 'please call me back' ) && ! Lead::emailWasGiven( '', 'anything' ), 'an email the visitor never typed is refused' );
+
 $web   = LeadCapture::instructions( 'web' );
 $voice = LeadCapture::instructions( 'voice' );
 check( str_contains( implode( "\n", $web ), '[[lead:' ) && str_contains( implode( "\n", $web ), 'capture_lead' ), 'the website chat is told how to pass on a lead' );

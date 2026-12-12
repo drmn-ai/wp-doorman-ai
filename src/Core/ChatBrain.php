@@ -57,6 +57,16 @@ final class ChatBrain implements Brain {
 				break;
 			}
 		}
+		if ( 'web' === ( $context['channel'] ?? '' ) ) {
+			// Tools such as capture_lead check what the visitor actually wrote.
+			$typed = array();
+			foreach ( $messages as $message ) {
+				if ( 'user' === $message['role'] ) {
+					$typed[] = $message['content'];
+				}
+			}
+			$context['user_text'] = implode( "\n", $typed );
+		}
 		$working  = $this->messages( $messages, $context, $this->knowledge->search( $last, 4 ) );
 		$base     = array( 'model' => (string) $this->settings['model'] );
 		$limits   = $this->limits();
