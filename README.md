@@ -154,6 +154,7 @@ node tests/widget-links.test.mjs  # how the chat widget cuts links out of replie
 node tests/widget-cart.test.mjs   # the add-to-cart payload the widget posts
 node tests/widget-window.test.mjs # how the widget trims a long chat
 node tests/widget-voice.test.mjs  # xAI and Deepgram voice protocol helpers
+node tests/widget-composer.test.mjs # composer layout while a voice call is up
 ```
 
 `php tests/wordpress/run.php /path/to/wordpress` runs the database tests against a throwaway WordPress with Doorman.ai active. `tests/e2e/` and `tests/woocommerce/orders.php` need that kind of site too. See [docs/TESTING.md](docs/TESTING.md).

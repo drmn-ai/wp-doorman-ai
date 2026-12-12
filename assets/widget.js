@@ -56,6 +56,10 @@ header button { background: transparent; color: #fff; font-size: 22px; line-heig
 form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e5e7eb; background: #fff; align-items: flex-end; }
 textarea { flex: 1; resize: none; border: 1px solid #d1d5db; border-radius: 12px; padding: 9px 12px;
 	font: inherit; color: inherit; background: #fff; max-height: 110px; min-height: 40px; }
+/* A live call adds End call, Mute, and Send beside the field. Give the textarea its own row. */
+form.in-call, form:has(.mute:not([hidden])) { flex-wrap: wrap; }
+form.in-call textarea, form:has(.mute:not([hidden])) textarea { flex-basis: 100%; min-width: 0; }
+form.in-call button, form:has(.mute:not([hidden])) button { flex: none; }
 form button { height: 40px; padding: 0 14px; border-radius: 12px; background: var(--fd); color: #fff; font-weight: 600; }
 form button.ghost { background: #f3f4f6; color: #111827; display: inline-flex; align-items: center; gap: 6px; }
 form button.live, form button.muted { background: #b91c1c; color: #fff; }
@@ -100,6 +104,7 @@ form svg { width: 18px; height: 18px; }
 </div>`;
 			this.wrap = root.querySelector( '.wrap' );
 			this.log = root.querySelector( '.log' );
+			this.form = root.querySelector( 'form' );
 			this.input = root.querySelector( 'textarea' );
 			this.talk = root.querySelector( '.talk' );
 			this.mute = root.querySelector( '.mute' );
@@ -125,7 +130,7 @@ form svg { width: 18px; height: 18px; }
 			root.addEventListener( 'keydown', ( e ) => {
 				if ( e.key === 'Escape' ) { toggle( false ); launch.focus(); }
 			} );
-			root.querySelector( 'form' ).addEventListener( 'submit', ( e ) => { e.preventDefault(); this.send(); } );
+			this.form.addEventListener( 'submit', ( e ) => { e.preventDefault(); this.send(); } );
 			if ( this.input ) {
 				this.input.addEventListener( 'keydown', ( e ) => {
 					if ( e.key === 'Enter' && ! e.shiftKey && ! e.isComposing ) { e.preventDefault(); this.send(); }
@@ -261,6 +266,7 @@ form svg { width: 18px; height: 18px; }
 
 		async startCall() {
 			const call = ( this.call = { nodes: [], playing: [], playAt: 0, muted: false, cancelled: new Set(), streaming: false, welcomed: false, provider: 'xai' } );
+			setComposerCall( this.form, true );
 			this.talk.classList.add( 'live' );
 			this.talk.querySelector( 'span' ).textContent = t.stop;
 			const status = this.add( 'note', t.connecting );
@@ -601,6 +607,7 @@ form svg { width: 18px; height: 18px; }
 			if ( call.ctx ) { call.ctx.close(); }
 			this.talk.classList.remove( 'live' );
 			this.talk.querySelector( 'span' ).textContent = t.talk;
+			setComposerCall( this.form, false );
 			if ( this.mute ) {
 				this.mute.hidden = true;
 				this.mute.classList.remove( 'muted' );
@@ -608,6 +615,13 @@ form svg { width: 18px; height: 18px; }
 				this.mute.querySelector( 'span' ).textContent = t.mute || 'Mute';
 			}
 			if ( ! quiet ) { this.add( 'note', t.ended ); }
+		}
+	}
+
+	// Puts the composer textarea on its own row while a call is up. Cleared when the call ends.
+	function setComposerCall( form, active ) {
+		if ( form && form.classList ) {
+			form.classList.toggle( 'in-call', !! active );
 		}
 	}
 

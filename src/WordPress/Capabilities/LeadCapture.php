@@ -64,10 +64,13 @@ final class LeadCapture extends PluginCapability {
 				'help'  => __( 'Optional. An https address. Each lead is posted there as JSON after it is saved.', 'doorman-ai' ),
 			),
 			array(
-				'key'   => 'cf7',
-				'type'  => 'number',
-				'label' => __( 'Contact Form 7 form', 'doorman-ai' ),
-				'help'  => __( 'Optional form id. Fires doorman_ai_lead_forward_contact_form_7 with the lead. With Flamingo, the lead is also stored as an inbound message.', 'doorman-ai' ),
+				'key'         => 'cf7',
+				'type'        => 'text',
+				'label'       => __( 'Contact Form 7 form', 'doorman-ai' ),
+				'placeholder' => '4a448d5',
+				'width'       => 9,
+				'blank_zero'  => true,
+				'help'        => __( 'Optional. Hash ids such as 4a448d5 and numeric ids both work. Fires doorman_ai_lead_forward_contact_form_7 with the lead. With Flamingo, the lead is also stored as an inbound message.', 'doorman-ai' ),
 			),
 			array(
 				'key'   => 'wpforms',
@@ -97,10 +100,53 @@ final class LeadCapture extends PluginCapability {
 			'recipient' => sanitize_email( (string) ( $input['recipient'] ?? '' ) ),
 			'webhook'   => is_string( $webhook ) ? $webhook : '',
 		);
-		foreach ( array( 'cf7', 'wpforms', 'gravity', 'fluent' ) as $key ) {
+		$out['cf7'] = self::contactFormId( (string) ( $input['cf7'] ?? '' ) );
+		foreach ( array( 'wpforms', 'gravity', 'fluent' ) as $key ) {
 			$out[ $key ] = max( 0, min( 10000000, (int) ( $input[ $key ] ?? 0 ) ) );
 		}
 		return $out;
+	}
+
+	/**
+	 * A Contact Form 7 id: a hash such as `4a448d5`, or a legacy numeric post id.
+	 * Blank, zero, and anything other than those characters becomes an empty string.
+	 * Numeric ids stay inside the same 1..10000000 range as before.
+	 */
+	public static function contactFormId( string $value ): string {
+		$value = strtolower( trim( $value ) );
+		if ( '' === $value || 1 !== preg_match( '/^[0-9a-f]{1,64}$/', $value ) ) {
+			return '';
+		}
+		if ( ctype_digit( $value ) ) {
+			$number = (int) $value;
+			if ( $number < 1 ) {
+				return '';
+			}
+			return (string) min( 10000000, $number );
+		}
+		return $value;
+	}
+
+	/**
+	 * The form behind a hash id or a legacy numeric post id.
+	 * Hash lookup matches the shortcode: `wpcf7_get_contact_form_by_hash`, then the post id.
+	 */
+	public static function contactForm( string $id ): ?object {
+		$id = self::contactFormId( $id );
+		if ( '' === $id ) {
+			return null;
+		}
+		if ( function_exists( 'wpcf7_get_contact_form_by_hash' ) ) {
+			$form = wpcf7_get_contact_form_by_hash( $id );
+			if ( is_object( $form ) ) {
+				return $form;
+			}
+		}
+		if ( ctype_digit( $id ) && class_exists( '\WPCF7_ContactForm' ) ) {
+			$form = \WPCF7_ContactForm::get_instance( (int) $id );
+			return is_object( $form ) ? $form : null;
+		}
+		return null;
 	}
 
 	public function boot(): void {
@@ -428,17 +474,41 @@ final class LeadCapture extends PluginCapability {
 			'fluent'  => 'doorman_ai_lead_forward_fluent_forms',
 		);
 		foreach ( $hooks as $key => $hook ) {
-			$id = (int) $this->stored( $key );
-			if ( $id <= 0 ) {
+			$id = $this->hookId( $key );
+			if ( null === $id ) {
 				continue;
 			}
 			try {
 				do_action( $hook, $lead, $id );
+			} catch ( \Throwable $e ) {
+				// A listener must not skip the form storage below. A hash id is a string, and an
+				// older callback that requires an int would throw before Flamingo can store the lead.
+			}
+			try {
 				$this->tryForm( $key, $lead, $id );
 			} catch ( \Throwable $e ) {
 				continue;
 			}
 		}
+	}
+
+	/**
+	 * Form id passed to a forwarding hook, or null when that integration is unset.
+	 * A Contact Form 7 hash such as `4a448d5` stays a string. A legacy numeric id stays an int.
+	 * The other form plugins are always ints.
+	 *
+	 * @return int|string|null
+	 */
+	private function hookId( string $key ): int|string|null {
+		if ( 'cf7' === $key ) {
+			$id = self::contactFormId( $this->stored( $key ) );
+			if ( '' === $id ) {
+				return null;
+			}
+			return ctype_digit( $id ) ? (int) $id : $id;
+		}
+		$id = (int) $this->stored( $key );
+		return $id > 0 ? $id : null;
 	}
 
 	/** @param array{name:string,email:string,summary:string,page:string,channel:string} $lead */
@@ -477,9 +547,12 @@ final class LeadCapture extends PluginCapability {
 	}
 
 	/** @param array{name:string,email:string,summary:string,page:string,channel:string} $lead */
-	private function tryForm( string $key, array $lead, int $id ): void {
-		if ( 'cf7' === $key && class_exists( '\WPCF7_ContactForm' ) && class_exists( '\Flamingo_Inbound_Message' ) ) {
-			$form = \WPCF7_ContactForm::get_instance( $id );
+	private function tryForm( string $key, array $lead, int|string $id ): void {
+		if ( 'cf7' === $key ) {
+			if ( ! class_exists( '\WPCF7_ContactForm' ) || ! class_exists( '\Flamingo_Inbound_Message' ) ) {
+				return;
+			}
+			$form = self::contactForm( (string) $id );
 			if ( $form ) {
 				\Flamingo_Inbound_Message::add(
 					array(
@@ -499,12 +572,16 @@ final class LeadCapture extends PluginCapability {
 			}
 			return;
 		}
+		$form_id = (int) $id;
+		if ( $form_id <= 0 ) {
+			return;
+		}
 		if ( 'wpforms' === $key && function_exists( 'wpforms' ) ) {
-			$fields = apply_filters( 'doorman_ai_lead_wpforms_fields', array(), $lead, $id );
+			$fields = apply_filters( 'doorman_ai_lead_wpforms_fields', array(), $lead, $form_id );
 			if ( is_array( $fields ) && $fields && isset( wpforms()->entry ) ) {
 				wpforms()->entry->add(
 					array(
-						'form_id' => $id,
+						'form_id' => $form_id,
 						'fields'  => $fields,
 					)
 				);
@@ -512,18 +589,18 @@ final class LeadCapture extends PluginCapability {
 			return;
 		}
 		if ( 'gravity' === $key && class_exists( '\GFAPI' ) ) {
-			$fields = apply_filters( 'doorman_ai_lead_gravity_entry', array(), $lead, $id );
+			$fields = apply_filters( 'doorman_ai_lead_gravity_entry', array(), $lead, $form_id );
 			if ( is_array( $fields ) && $fields ) {
-				\GFAPI::add_entry( array_merge( array( 'form_id' => $id ), $fields ) );
+				\GFAPI::add_entry( array_merge( array( 'form_id' => $form_id ), $fields ) );
 			}
 			return;
 		}
 		if ( 'fluent' === $key && function_exists( 'wpFluent' ) ) {
-			$fields = apply_filters( 'doorman_ai_lead_fluent_response', array(), $lead, $id );
+			$fields = apply_filters( 'doorman_ai_lead_fluent_response', array(), $lead, $form_id );
 			if ( is_array( $fields ) && $fields ) {
 				wpFluent()->table( 'fluentform_submissions' )->insert(
 					array(
-						'form_id'    => $id,
+						'form_id'    => $form_id,
 						'response'   => wp_json_encode( $fields ),
 						'source_url' => $lead['page'],
 						'created_at' => current_time( 'mysql', true ),

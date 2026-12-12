@@ -15,6 +15,7 @@ node tests/widget-links.test.mjs
 node tests/widget-cart.test.mjs
 node tests/widget-window.test.mjs
 node tests/widget-voice.test.mjs
+node tests/widget-composer.test.mjs
 scripts/build-zip.sh
 ```
 
