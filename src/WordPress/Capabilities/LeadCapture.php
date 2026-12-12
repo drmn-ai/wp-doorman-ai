@@ -134,7 +134,9 @@ final class LeadCapture extends PluginCapability {
 
 	/**
 	 * The form behind a hash id or a legacy numeric post id.
-	 * Hash lookup matches the shortcode: `wpcf7_get_contact_form_by_hash`, then the post id.
+	 * A hash is tried with `wpcf7_get_contact_form_by_hash`. A missed hash is not
+	 * looked up as a different post: `0123456` is not post 123456. A legacy numeric
+	 * id is the post id, as before.
 	 */
 	public static function contactForm( string $id ): ?object {
 		$id = self::contactFormId( $id );
@@ -147,11 +149,12 @@ final class LeadCapture extends PluginCapability {
 				return $form;
 			}
 		}
-		if ( ctype_digit( $id ) && class_exists( '\WPCF7_ContactForm' ) ) {
-			$form = \WPCF7_ContactForm::get_instance( (int) $id );
-			return is_object( $form ) ? $form : null;
+		// A leading zero or a letter means the value was a hash. Casting it would select another post.
+		if ( str_starts_with( $id, '0' ) || ! ctype_digit( $id ) || ! class_exists( '\WPCF7_ContactForm' ) ) {
+			return null;
 		}
-		return null;
+		$form = \WPCF7_ContactForm::get_instance( (int) $id );
+		return is_object( $form ) ? $form : null;
 	}
 
 	public function boot(): void {

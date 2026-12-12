@@ -14,6 +14,9 @@ namespace {
 		 */
 		function wpcf7_get_contact_form_by_hash( $hash ) {
 			$GLOBALS['doorman_cf7_hash'][] = $hash;
+			if ( '0000001' === $hash ) {
+				return null;
+			}
 			return is_string( $hash ) && 1 === preg_match( '/^[0-9a-f]{7,}$/', $hash ) ? new stdClass() : null;
 		}
 	}
@@ -158,6 +161,12 @@ namespace DoormanAi\Tests {
 
 			$this->assertNull( LeadCapture::contactForm( 'nope' ) );
 			$this->assertNull( LeadCapture::contactForm( '0' ) );
+
+			$GLOBALS['doorman_cf7_hash'] = array();
+			$GLOBALS['doorman_cf7_post'] = null;
+			$this->assertNull( LeadCapture::contactForm( '0000001' ) );
+			$this->assertSame( array( '0000001' ), $GLOBALS['doorman_cf7_hash'] );
+			$this->assertNull( $GLOBALS['doorman_cf7_post'] );
 		}
 
 		public function testSettingsFieldAcceptsAHashAndLeavesOtherFormsNumeric(): void {
