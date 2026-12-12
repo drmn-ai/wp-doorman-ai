@@ -38,14 +38,14 @@ final class GithubUpdaterTest extends TestCase {
 		$offer = $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE, array( 'en_US' ) );
 
 		$this->assertIsArray( $offer );
-		$this->assertSame( '0.3.10', $offer['version'] );
-		$this->assertSame( '0.3.10', $offer['new_version'] );
+		$this->assertSame( '0.3.11', $offer['version'] );
+		$this->assertSame( '0.3.11', $offer['new_version'] );
 		$this->assertSame( 'doorman-ai', $offer['slug'] );
 		$this->assertSame( $this->zip(), $offer['package'] );
 		$this->assertStringNotContainsString( 'zipball', (string) json_encode( $offer ) );
 		$this->assertSame( GithubUpdater::API, $http->url );
 		$this->assertSame( 'application/vnd.github+json', $http->args['headers']['Accept'] );
-		$this->assertStringContainsString( 'DoormanAi/0.3.9; https://example.com/', (string) $http->args['user-agent'] );
+		$this->assertStringContainsString( 'DoormanAi/0.3.10; https://example.com/', (string) $http->args['user-agent'] );
 		$this->assertSame( 5, $http->args['timeout'] );
 		$this->assertSame( GithubUpdater::SUCCESS_TTL, $cache->ttls[ GithubUpdater::TRANSIENT ] );
 		$this->assertTrue( GithubUpdater::isNewer( '0.3.10', '0.3.9' ) );
@@ -53,18 +53,18 @@ final class GithubUpdaterTest extends TestCase {
 	}
 
 	public function testCurrentAndOlderReleasesStayAvailableForAutoUpdates(): void {
-		[ $current ] = $this->pair( fn(): array => array( 'status' => 200, 'body' => $this->body( array( 'tag_name' => 'v0.3.9' ) ) ) );
+		[ $current ] = $this->pair( fn(): array => array( 'status' => 200, 'body' => $this->body( array( 'tag_name' => 'v0.3.10' ) ) ) );
 		$same = $current->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
 		$this->assertIsArray( $same );
-		$this->assertSame( '0.3.9', $same['new_version'] );
+		$this->assertSame( '0.3.10', $same['new_version'] );
 		$this->assertArrayHasKey( 'package', $same );
-		$this->assertFalse( GithubUpdater::isNewer( $same['new_version'], '0.3.9' ) );
+		$this->assertFalse( GithubUpdater::isNewer( $same['new_version'], '0.3.10' ) );
 
 		[ $older ] = $this->pair( fn(): array => array( 'status' => 200, 'body' => $this->body( array( 'tag_name' => 'v0.3.8' ) ) ) );
 		$behind = $older->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
 		$this->assertIsArray( $behind );
 		$this->assertSame( '0.3.8', $behind['new_version'] );
-		$this->assertFalse( GithubUpdater::isNewer( '0.3.8', '0.3.9' ) );
+		$this->assertFalse( GithubUpdater::isNewer( '0.3.8', '0.3.10' ) );
 	}
 
 	public function testOtherGithubPluginIsIgnored(): void {
@@ -144,7 +144,7 @@ final class GithubUpdaterTest extends TestCase {
 
 		$this->assertInstanceOf( \stdClass::class, $info );
 		$this->assertSame( 'Doorman.ai', $info->name );
-		$this->assertSame( '0.3.10', $info->version );
+		$this->assertSame( '0.3.11', $info->version );
 		$this->assertSame( 'https://github.com/drmn-ai/wp-doorman-ai/', $info->homepage );
 		$this->assertSame( $this->zip(), $info->download_link );
 		$this->assertStringContainsString( 'Arnaud Budkiewicz', $info->author );
@@ -157,7 +157,7 @@ final class GithubUpdaterTest extends TestCase {
 		[ $quiet ] = $this->pair( static fn(): ?array => null );
 		$quiet_info = $quiet->onPluginsApi( false, 'plugin_information', (object) array( 'slug' => 'doorman-ai' ) );
 		$this->assertInstanceOf( \stdClass::class, $quiet_info );
-		$this->assertSame( '0.3.9', $quiet_info->version );
+		$this->assertSame( '0.3.10', $quiet_info->version );
 		$this->assertObjectNotHasProperty( 'download_link', $quiet_info );
 	}
 
@@ -232,7 +232,7 @@ final class GithubUpdaterTest extends TestCase {
 				unset( $this->values[ $key ] );
 			}
 		};
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $store, static fn(): array => array( 'status' => 500, 'body' => '' ), 'https://example.com/' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $store, static fn(): array => array( 'status' => 500, 'body' => '' ), 'https://example.com/' );
 		$updater->forget();
 		$updater->forget();
 		$this->assertCount( 2, $store->writes );
@@ -250,7 +250,7 @@ final class GithubUpdaterTest extends TestCase {
 				'published' => '2026-12-11T22:30:55Z',
 			),
 		);
-		$offer = $updater->onUpdate( false, array( 'Version' => '0.3.9' ), GithubUpdater::PLUGIN_FILE );
+		$offer = $updater->onUpdate( false, array( 'Version' => '0.3.10' ), GithubUpdater::PLUGIN_FILE );
 		$this->assertIsArray( $offer );
 		$this->assertSame( '0.3.10', $offer['new_version'] );
 	}
@@ -281,7 +281,7 @@ final class GithubUpdaterTest extends TestCase {
 			'response' => array( 'code' => 200 ),
 			'body'     => $this->body(),
 		);
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10' );
 
 		$offer = $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
 
@@ -298,7 +298,7 @@ final class GithubUpdaterTest extends TestCase {
 
 	public function testWordPressErrorIsNegativeCached(): void {
 		$GLOBALS['doorman_http_response'] = new \DoormanTestWpError( 'down' );
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10' );
 
 		$this->assertFalse( $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE ) );
 		$this->assertSame( GithubUpdater::FAILURE_TTL, $GLOBALS['doorman_site_transient_ttl'][ GithubUpdater::TRANSIENT ] );
@@ -312,7 +312,7 @@ final class GithubUpdaterTest extends TestCase {
 		$plugins->last_checked = time();
 		$plugins->response     = array( 'other/plugin.php' => 'keep-me' );
 		set_site_transient( 'update_plugins', $plugins );
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10' );
 		$seen    = $plugins->last_checked;
 
 		$_GET['force-check'] = array( '1' );
@@ -340,12 +340,12 @@ final class GithubUpdaterTest extends TestCase {
 			'response' => array( 'code' => 200 ),
 			'body'     => $this->body(),
 		);
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10' );
 
 		$offer = $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE );
 
 		$this->assertIsArray( $offer );
-		$this->assertSame( '0.3.10', $offer['new_version'] );
+		$this->assertSame( '0.3.11', $offer['new_version'] );
 		$this->assertSame( $token, get_site_transient( GithubUpdater::GENERATION ) );
 		$groups = array_column( $GLOBALS['doorman_cache_deleted'], 1 );
 		$this->assertNotContains( 'site-transient', $groups );
@@ -358,7 +358,7 @@ final class GithubUpdaterTest extends TestCase {
 			'response' => array( 'code' => 200 ),
 			'body'     => $this->body(),
 		);
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10' );
 
 		$this->assertIsArray( $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE ) );
 		$deleted = $GLOBALS['doorman_cache_deleted'];
@@ -378,7 +378,7 @@ final class GithubUpdaterTest extends TestCase {
 			'response' => array( 'code' => 200 ),
 			'body'     => $this->body(),
 		);
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10' );
 
 		$this->assertFalse( $updater->onUpdate( false, $this->installed(), GithubUpdater::PLUGIN_FILE ) );
 		$this->assertSame( $new, $GLOBALS['doorman_site_transients'][ GithubUpdater::GENERATION ] );
@@ -446,20 +446,20 @@ final class GithubUpdaterTest extends TestCase {
 				return ( $this->responder )();
 			}
 		};
-		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $cache, $http, 'https://example.com/' );
+		$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $cache, $http, 'https://example.com/' );
 		return array( $updater, $cache, $http );
 	}
 
 	/** @param array<string,mixed> $over */
 	private function body( array $over = array() ): string {
 		$release = array(
-			'tag_name'     => 'v0.3.10',
+			'tag_name'     => 'v0.3.11',
 			'draft'        => false,
 			'prerelease'   => false,
-			'html_url'     => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.10',
+			'html_url'     => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.11',
 			'body'         => "Hello\n\n- Fixed <script>alert(1)</script>\n\nSee [the docs](https://drmn.ai/docs).",
 			'published_at' => '2026-12-11T22:30:55Z',
-			'zipball_url'  => 'https://api.github.com/repos/drmn-ai/wp-doorman-ai/zipball/v0.3.10',
+			'zipball_url'  => 'https://api.github.com/repos/drmn-ai/wp-doorman-ai/zipball/v0.3.11',
 			'assets'       => array(
 				array(
 					'name'                 => 'doorman-ai.zip',
@@ -475,11 +475,11 @@ final class GithubUpdaterTest extends TestCase {
 	}
 
 	private function zip(): string {
-		return 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v0.3.10/doorman-ai.zip';
+		return 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v0.3.11/doorman-ai.zip';
 	}
 
 	/** @return array<string,string> */
 	private function installed(): array {
-		return array( 'Version' => '0.3.9' );
+		return array( 'Version' => '0.3.10' );
 	}
 }

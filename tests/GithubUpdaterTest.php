@@ -65,24 +65,24 @@ final class GithubUpdaterHttp {
  */
 function github_updater_body( array $over = array() ): string {
 	$release = array(
-		'tag_name'   => 'v0.3.10',
+		'tag_name'   => 'v0.3.11',
 		'draft'      => false,
 		'prerelease' => false,
-		'html_url'   => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.10',
+		'html_url'   => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.11',
 		'body'       => "Hello\n\n- Fixed <script>alert(1)</script>\n\nSee [the docs](https://drmn.ai/docs).",
 		'published_at' => '2026-12-11T22:30:55Z',
-		'zipball_url'  => 'https://api.github.com/repos/drmn-ai/wp-doorman-ai/zipball/v0.3.10',
-		'tarball_url'  => 'https://api.github.com/repos/drmn-ai/wp-doorman-ai/tarball/v0.3.10',
+		'zipball_url'  => 'https://api.github.com/repos/drmn-ai/wp-doorman-ai/zipball/v0.3.11',
+		'tarball_url'  => 'https://api.github.com/repos/drmn-ai/wp-doorman-ai/tarball/v0.3.11',
 		'assets'       => array(
 			array(
 				'name'                 => 'notes.txt',
 				'state'                => 'uploaded',
-				'browser_download_url' => 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v0.3.10/notes.txt',
+				'browser_download_url' => 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v0.3.11/notes.txt',
 			),
 			array(
 				'name'                 => 'doorman-ai.zip',
 				'state'                => 'uploaded',
-				'browser_download_url' => 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v0.3.10/doorman-ai.zip',
+				'browser_download_url' => 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v0.3.11/doorman-ai.zip',
 			),
 		),
 	);
@@ -92,7 +92,7 @@ function github_updater_body( array $over = array() ): string {
 	return (string) json_encode( $release );
 }
 
-function github_updater_zip( string $version = '0.3.10' ): string {
+function github_updater_zip( string $version = '0.3.11' ): string {
 	return 'https://github.com/drmn-ai/wp-doorman-ai/releases/download/v' . $version . '/doorman-ai.zip';
 }
 
@@ -105,13 +105,13 @@ function github_updater_make( ?callable $responder = null ): array {
 	if ( null !== $responder ) {
 		$http->responder = $responder;
 	}
-	$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $cache, $http, 'https://example.com/' );
+	$updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $cache, $http, 'https://example.com/' );
 	return array( $updater, $cache, $http );
 }
 
 /** @return array<string,string> */
 function github_updater_installed(): array {
-	return array( 'Version' => '0.3.9', 'UpdateURI' => 'https://github.com/drmn-ai/wp-doorman-ai/' );
+	return array( 'Version' => '0.3.10', 'UpdateURI' => 'https://github.com/drmn-ai/wp-doorman-ai/' );
 }
 
 check( GithubUpdater::SUCCESS_TTL >= 6 * 3600 && GithubUpdater::SUCCESS_TTL <= 12 * 3600, 'a successful check is cached for 6 to 12 hours' );
@@ -134,16 +134,16 @@ check( str_contains( $uninstall, "set_site_transient( '" . GithubUpdater::GENERA
 check( ! str_contains( $uninstall, "delete_site_transient( '" . GithubUpdater::GENERATION . "'" ), 'uninstall keeps the new generation in place' );
 check( str_contains( (string) file_get_contents( dirname( __DIR__ ) . '/src/WordPress/GithubUpdater.php' ), "'update_plugins_github.com'" ), 'the updater hooks update_plugins_github.com' );
 
-$args = GithubUpdater::requestArgs( '0.3.9', 'https://example.com/' );
+$args = GithubUpdater::requestArgs( '0.3.10', 'https://example.com/' );
 check( 5 === $args['timeout'], 'the GitHub request uses a short timeout' );
 check( 'application/vnd.github+json' === $args['headers']['Accept'], 'the request asks for the GitHub JSON API' );
-check( str_contains( (string) $args['user-agent'], 'DoormanAi/0.3.9' ), 'the User-Agent names the plugin and version' );
+check( str_contains( (string) $args['user-agent'], 'DoormanAi/0.3.10' ), 'the User-Agent names the plugin and version' );
 check( '0.3.10' === GithubUpdater::versionFromTag( 'v0.3.10' ), 'a leading v is stripped from the tag' );
 check( '0.3.10' === GithubUpdater::versionFromTag( 'V0.3.10' ), 'a leading V is stripped from the tag' );
 check( null === GithubUpdater::versionFromTag( 'v0.3.10-beta' ), 'a prerelease tag is not a version we install' );
 check( GithubUpdater::isNewer( '0.3.10', '0.3.9' ), '0.3.10 is newer than 0.3.9 by version_compare, not string order' );
 check( ! GithubUpdater::isNewer( '0.3.9', '0.3.10' ), 'an older release is not an update' );
-check( ! GithubUpdater::isNewer( '0.3.9', '0.3.9' ), 'the same version is not an update' );
+check( ! GithubUpdater::isNewer( '0.3.10', '0.3.10' ), 'the same version is not an update' );
 
 $zip = github_updater_zip();
 check( $zip === GithubUpdater::packageUrl( $zip ), 'the release asset URL is accepted' );
@@ -165,7 +165,7 @@ foreach (
 }
 
 $parsed = GithubUpdater::parseRelease( (array) json_decode( github_updater_body(), true ) );
-check( is_array( $parsed ) && '0.3.10' === $parsed['version'] && $zip === $parsed['package'], 'a stable release with doorman-ai.zip is usable' );
+check( is_array( $parsed ) && '0.3.11' === $parsed['version'] && $zip === $parsed['package'], 'a stable release with doorman-ai.zip is usable' );
 check( is_array( $parsed ) && ! str_contains( $parsed['package'], 'zipball' ), 'the source zipball is not the package' );
 check( null === GithubUpdater::parseRelease( (array) json_decode( github_updater_body( array( 'draft' => true ) ), true ) ), 'a draft is ignored' );
 check( null === GithubUpdater::parseRelease( (array) json_decode( github_updater_body( array( 'prerelease' => true ) ), true ) ), 'a prerelease is ignored' );
@@ -212,12 +212,12 @@ check(
 [ $updater, $cache, $http ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body() ) );
 $offer = $updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE, array( 'en_US' ) );
 check( is_array( $offer ), 'a newer release is offered to WordPress' );
-check( is_array( $offer ) && '0.3.10' === $offer['new_version'] && '0.3.10' === $offer['version'], 'the offered version has no leading v' );
+check( is_array( $offer ) && '0.3.11' === $offer['new_version'] && '0.3.11' === $offer['version'], 'the offered version has no leading v' );
 check( is_array( $offer ) && $zip === $offer['package'] && GithubUpdater::SLUG === $offer['slug'], 'the offer downloads doorman-ai.zip' );
 check( is_array( $offer ) && ! str_contains( (string) json_encode( $offer ), 'zipball' ), 'the offer does not mention the zipball' );
 check( 1 === $http->calls && GithubUpdater::API === $http->url, 'the check calls the latest-release API' );
 check( is_array( $http->args ) && 'application/vnd.github+json' === $http->args['headers']['Accept'], 'the live request sends the GitHub Accept header' );
-check( is_array( $http->args ) && str_contains( (string) $http->args['user-agent'], 'DoormanAi/0.3.9; https://example.com/' ), 'the live request sends a User-Agent' );
+check( is_array( $http->args ) && str_contains( (string) $http->args['user-agent'], 'DoormanAi/0.3.10; https://example.com/' ), 'the live request sends a User-Agent' );
 check( GithubUpdater::SUCCESS_TTL === ( $cache->ttls[ GithubUpdater::TRANSIENT ] ?? 0 ), 'a good release is cached for the success interval' );
 $again = $updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
 check( $again === $offer && 1 === $http->calls, 'a second check uses the cache' );
@@ -226,16 +226,16 @@ $foreign = array( 'slug' => 'hello-dolly', 'version' => '1.0' );
 $left    = $updater->onUpdate( $foreign, array( 'Version' => '1.0' ), 'hello-dolly/hello.php' );
 check( $foreign === $left && 1 === $http->calls, 'another plugin hosted on github.com is left untouched' );
 
-[ $current, $current_cache, $current_http ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body( array( 'tag_name' => 'v0.3.9', 'html_url' => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.9' ) ) ) );
+[ $current, $current_cache, $current_http ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body( array( 'tag_name' => 'v0.3.10', 'html_url' => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.10' ) ) ) );
 $same = $current->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
-check( is_array( $same ) && '0.3.9' === $same['new_version'] && isset( $same['package'] ), 'the current release is reported so WordPress can show auto-updates' );
-check( is_array( $same ) && ! GithubUpdater::isNewer( $same['new_version'], '0.3.9' ), 'the current release is not a newer version' );
+check( is_array( $same ) && '0.3.10' === $same['new_version'] && isset( $same['package'] ), 'the current release is reported so WordPress can show auto-updates' );
+check( is_array( $same ) && ! GithubUpdater::isNewer( $same['new_version'], '0.3.10' ), 'the current release is not a newer version' );
 unset( $current_http );
 check( GithubUpdater::SUCCESS_TTL === ( $current_cache->ttls[ GithubUpdater::TRANSIENT ] ?? 0 ), 'being up to date is still a successful check' );
 
 [ $older ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body( array( 'tag_name' => 'v0.3.8' ) ) ) );
 $behind = $older->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
-check( is_array( $behind ) && '0.3.8' === $behind['new_version'] && ! GithubUpdater::isNewer( '0.3.8', '0.3.9' ), 'an older tag is reported and is not an update' );
+check( is_array( $behind ) && '0.3.8' === $behind['new_version'] && ! GithubUpdater::isNewer( '0.3.8', '0.3.10' ), 'an older tag is reported and is not an update' );
 
 [ $no_zip, $no_zip_cache ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body( array( 'assets' => array() ) ) ) );
 check( false === $no_zip->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'no zip means no update' );
@@ -285,7 +285,7 @@ $throwing_cache = new class() {
 	public function set( string $key, $value, int $ttl ): void {}
 	public function delete( string $key ): void {}
 };
-$guarded = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $throwing_cache, static fn(): array => array( 'status' => 200, 'body' => github_updater_body() ), 'https://example.com/' );
+$guarded = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $throwing_cache, static fn(): array => array( 'status' => 200, 'body' => github_updater_body() ), 'https://example.com/' );
 $guard_threw = false;
 try {
 	$guard_result = $guarded->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
@@ -300,7 +300,7 @@ check( false === $modal_updater->onPluginsApi( false, 'query_plugins', (object) 
 check( 'leave' === $modal_updater->onPluginsApi( 'leave', 'plugin_information', (object) array( 'slug' => 'woocommerce' ) ) && 0 === $modal_http->calls, 'another slug is ignored' );
 $info = $modal_updater->onPluginsApi( false, 'plugin_information', (object) array( 'slug' => GithubUpdater::SLUG ) );
 check( is_object( $info ), 'our slug returns plugin information' );
-check( is_object( $info ) && 'Doorman.ai' === $info->name && '0.3.10' === $info->version, 'the modal names the release' );
+check( is_object( $info ) && 'Doorman.ai' === $info->name && '0.3.11' === $info->version, 'the modal names the release' );
 check( is_object( $info ) && 'https://github.com/drmn-ai/wp-doorman-ai/' === $info->homepage, 'the modal links to the repository' );
 check( is_object( $info ) && isset( $info->download_link ) && $zip === $info->download_link, 'the modal download is the zip asset' );
 check( is_object( $info ) && str_contains( (string) $info->author, 'Arnaud Budkiewicz' ), 'the modal names the author' );
@@ -312,7 +312,7 @@ check( 1 === $modal_http->calls, 'the modal reuses the cached release' );
 
 [ $quiet ] = github_updater_make( static fn(): ?array => null );
 $quiet_info = $quiet->onPluginsApi( false, 'plugin_information', (object) array( 'slug' => GithubUpdater::SLUG ) );
-check( is_object( $quiet_info ) && '0.3.9' === $quiet_info->version && ! isset( $quiet_info->download_link ), 'a failed lookup still describes this plugin and does not offer a download' );
+check( is_object( $quiet_info ) && '0.3.10' === $quiet_info->version && ! isset( $quiet_info->download_link ), 'a failed lookup still describes this plugin and does not offer a download' );
 
 [ $fresh, $fresh_cache, $fresh_http ] = github_updater_make( static fn(): array => array( 'status' => 200, 'body' => github_updater_body() ) );
 $fresh->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
@@ -356,7 +356,7 @@ $poison->set(
 	GithubUpdater::SUCCESS_TTL
 );
 $poison_http = new GithubUpdaterHttp();
-$poisoned    = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $poison, $poison_http, 'https://example.com/' );
+$poisoned    = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $poison, $poison_http, 'https://example.com/' );
 check( false === $poisoned->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'a cached package on another host is not installed' );
 check( ! isset( $poison->values[ GithubUpdater::TRANSIENT ] ) && 0 === $poison_http->calls, 'a poisoned cache entry is dropped without a download' );
 
@@ -368,7 +368,7 @@ $race_http->responder = static function () use ( $race_box ): array {
 	$race_box->updater->forget();
 	return array( 'status' => 200, 'body' => github_updater_body() );
 };
-$race_box->updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $race_cache, $race_http, 'https://example.com/' );
+$race_box->updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $race_cache, $race_http, 'https://example.com/' );
 $race_offer        = $race_box->updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
 check( false === $race_offer, 'a superseded lookup is not published to WordPress' );
 check( ! isset( $race_cache->values[ GithubUpdater::TRANSIENT ] ), 'that lookup does not write the answer back after the refresh' );
@@ -419,12 +419,12 @@ $other = new class( $board ) {
 		unset( $this->board->values[ $key ] );
 	}
 };
-$other_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $other, static fn(): ?array => null, 'https://example.com/' );
+$other_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $other, static fn(): ?array => null, 'https://example.com/' );
 $split_http    = static function () use ( $other_updater ): array {
 	$other_updater->forget();
 	return array( 'status' => 200, 'body' => github_updater_body() );
 };
-$split_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $split, $split_http, 'https://example.com/' );
+$split_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $split, $split_http, 'https://example.com/' );
 check( false === $split_updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE ), 'a second request\'s refresh is visible before this lookup returns an offer' );
 check( ! isset( $board->values[ GithubUpdater::TRANSIENT ] ), 'the stale lookup does not refill the release cache' );
 
@@ -454,9 +454,9 @@ $round->set(
 		'hit'     => 1,
 		'gen'     => 1,
 		'release' => array(
-			'version'   => '0.3.10',
+			'version'   => '0.3.11',
 			'package'   => github_updater_zip(),
-			'url'       => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.10',
+			'url'       => 'https://github.com/drmn-ai/wp-doorman-ai/releases/tag/v0.3.11',
 			'notes'     => '',
 			'published' => '2026-12-11T22:30:55Z',
 		),
@@ -468,6 +468,6 @@ $round_http  = static function () use ( &$round_calls ): array {
 	++$round_calls;
 	return array( 'status' => 500, 'body' => '' );
 };
-$round_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.9', $round, $round_http, 'https://example.com/' );
+$round_updater = new GithubUpdater( GithubUpdater::PLUGIN_FILE, '0.3.10', $round, $round_http, 'https://example.com/' );
 $round_offer   = $round_updater->onUpdate( false, github_updater_installed(), GithubUpdater::PLUGIN_FILE );
-check( is_array( $round_offer ) && '0.3.10' === $round_offer['new_version'] && 0 === $round_calls, 'a numeric generation still matches after it comes back as a string' );
+check( is_array( $round_offer ) && '0.3.11' === $round_offer['new_version'] && 0 === $round_calls, 'a numeric generation still matches after it comes back as a string' );
