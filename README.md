@@ -164,11 +164,11 @@ node tests/widget-composer.test.mjs # composer layout while a voice call is up
 ## Releasing
 
 1. Set the same version in three places: the `Version` header in `doorman-ai.php`, the `DOORMAN_AI_VERSION` constant, and `Stable tag` in `readme.txt`.
-2. Tag that version and push the tag. The tag must be `v` plus the version, for example `v0.3.10`.
+2. Tag that version and push the tag. The tag must be `v` plus the version, for example `v0.3.11`.
 
 ```sh
-git tag v0.3.10
-git push origin v0.3.10
+git tag v0.3.11
+git push origin v0.3.11
 ```
 
 The [Release workflow](.github/workflows/release.yml) runs on every tag that starts with `v`. It refuses the tag when it does not match those three version strings, builds `doorman-ai.zip`, and attaches the zip to a GitHub Release.

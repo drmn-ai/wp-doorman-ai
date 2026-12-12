@@ -4,7 +4,7 @@ With WooCommerce, Doorman.ai lets a customer connect their personal AI agent to 
 
 It only looks things up. Agents can't place, change, cancel, refund, or return orders.
 
-This guide describes version 0.3.10. Install the plugin first: see [Installing Doorman.ai](install.md). Signed-in order lookup, guest order lookup, and add to cart are capabilities: see [Capabilities](capabilities.md).
+This guide describes version 0.3.11. Install the plugin first: see [Installing Doorman.ai](install.md). Signed-in order lookup, guest order lookup, and add to cart are capabilities: see [Capabilities](capabilities.md).
 
 ## How it works, in short
 
