@@ -304,6 +304,10 @@ final class LeadCapture extends PluginCapability {
 		if ( '' === $page ) {
 			$page = Lead::page( (string) ( $context['page'] ?? '' ) );
 		}
+		// In chat, the address must be one the visitor typed. Voice has no typed text to compare with.
+		if ( isset( $context['user_text'] ) && is_string( $context['user_text'] ) && ! Lead::emailWasGiven( (string) ( $args['email'] ?? '' ), $context['user_text'] ) ) {
+			return array( 'message' => 'That email does not appear in the visitor\'s own words. Ask them to type it, and wait. Do not invent an email, and do not say it was passed on.' );
+		}
 		$result = $this->submit(
 			array(
 				'name'    => $args['name'] ?? '',
