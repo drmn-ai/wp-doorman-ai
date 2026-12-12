@@ -108,23 +108,28 @@ final class LeadCapture extends PluginCapability {
 	}
 
 	/**
-	 * A Contact Form 7 id: a hash such as `4a448d5`, or a legacy numeric post id.
+	 * A Contact Form 7 id: a hash such as `4a448d5` or `0123456`, or a legacy numeric post id.
 	 * Blank, zero, and anything other than those characters becomes an empty string.
-	 * Numeric ids stay inside the same 1..10000000 range as before.
+	 * A hash is seven or more hex characters. An all-digit hash keeps a leading zero.
+	 * A shorter numeric id stays inside the same 1..10000000 range as before.
 	 */
 	public static function contactFormId( string $value ): string {
 		$value = strtolower( trim( $value ) );
 		if ( '' === $value || 1 !== preg_match( '/^[0-9a-f]{1,64}$/', $value ) ) {
 			return '';
 		}
-		if ( ctype_digit( $value ) ) {
-			$number = (int) $value;
-			if ( $number < 1 ) {
-				return '';
-			}
-			return (string) min( 10000000, $number );
+		if ( ! ctype_digit( $value ) ) {
+			return $value;
 		}
-		return $value;
+		// Contact Form 7 5.8+ hashes are seven hex characters. `0123456` is a hash, not post 123456.
+		if ( strlen( $value ) >= 7 && str_starts_with( $value, '0' ) ) {
+			return $value;
+		}
+		$number = (int) $value;
+		if ( $number < 1 ) {
+			return '';
+		}
+		return (string) min( 10000000, $number );
 	}
 
 	/**
@@ -494,7 +499,7 @@ final class LeadCapture extends PluginCapability {
 
 	/**
 	 * Form id passed to a forwarding hook, or null when that integration is unset.
-	 * A Contact Form 7 hash such as `4a448d5` stays a string. A legacy numeric id stays an int.
+	 * A Contact Form 7 hash such as `4a448d5` or `0123456` stays a string. A legacy numeric id stays an int.
 	 * The other form plugins are always ints.
 	 *
 	 * @return int|string|null
@@ -505,7 +510,11 @@ final class LeadCapture extends PluginCapability {
 			if ( '' === $id ) {
 				return null;
 			}
-			return ctype_digit( $id ) ? (int) $id : $id;
+			// Casting `0123456` to int would drop the zero before hash lookup.
+			if ( ctype_digit( $id ) && ! str_starts_with( $id, '0' ) ) {
+				return (int) $id;
+			}
+			return $id;
 		}
 		$id = (int) $this->stored( $key );
 		return $id > 0 ? $id : null;

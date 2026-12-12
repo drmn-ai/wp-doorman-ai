@@ -14,7 +14,7 @@ namespace {
 		 */
 		function wpcf7_get_contact_form_by_hash( $hash ) {
 			$GLOBALS['doorman_cf7_hash'][] = $hash;
-			return '4a448d5' === $hash ? new stdClass() : null;
+			return is_string( $hash ) && 1 === preg_match( '/^[0-9a-f]{7,}$/', $hash ) ? new stdClass() : null;
 		}
 	}
 
@@ -76,6 +76,10 @@ namespace DoormanAi\Tests {
 
 			$zero = $lead->sanitize( array( 'cf7' => '0' ), array() );
 			$this->assertSame( '', $zero['cf7'] );
+
+			$digits = $lead->sanitize( array( 'cf7' => ' 0123456 ' ), array() );
+			$this->assertSame( '0123456', $digits['cf7'] );
+			$this->assertNotSame( '123456', $digits['cf7'] );
 		}
 
 		public function testForwardingPassesAHashThroughAndKeepsANumericIdAsAnInt(): void {
@@ -125,11 +129,26 @@ namespace DoormanAi\Tests {
 				)
 			);
 			$this->assertNull( $this->hookId( new LeadCapture( new Plugin() ), 'cf7' ) );
+
+			$this->save(
+				array(
+					'capabilities' => array(
+						'lead-capture' => array( 'cf7' => '0123456' ),
+					),
+				)
+			);
+			$this->assertSame( '0123456', $this->hookId( new LeadCapture( new Plugin() ), 'cf7' ) );
 		}
 
 		public function testContactFormLookupTriesTheHashBeforeThePostId(): void {
 			$this->assertInstanceOf( \stdClass::class, LeadCapture::contactForm( '  4A448D5 ' ) );
 			$this->assertSame( array( '4a448d5' ), $GLOBALS['doorman_cf7_hash'] );
+			$this->assertNull( $GLOBALS['doorman_cf7_post'] );
+
+			$GLOBALS['doorman_cf7_hash'] = array();
+			$GLOBALS['doorman_cf7_post'] = null;
+			$this->assertInstanceOf( \stdClass::class, LeadCapture::contactForm( '0123456' ) );
+			$this->assertSame( array( '0123456' ), $GLOBALS['doorman_cf7_hash'] );
 			$this->assertNull( $GLOBALS['doorman_cf7_post'] );
 
 			$GLOBALS['doorman_cf7_hash'] = array();
