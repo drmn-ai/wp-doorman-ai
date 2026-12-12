@@ -1038,8 +1038,8 @@ JS;
 	}
 
 	/**
-	 * @param array{key?:string,type?:string,label?:string,help?:string} $field
-	 * @param array<string,mixed>                                        $row
+	 * @param array{key?:string,type?:string,label?:string,help?:string,placeholder?:string,width?:int,blank_zero?:bool} $field
+	 * @param array<string,mixed>                                                                                       $row
 	 */
 	private function capabilityField( string $id, array $field, array $row ): void {
 		$key  = isset( $field['key'] ) ? (string) $field['key'] : '';
@@ -1047,10 +1047,15 @@ JS;
 		if ( 1 !== preg_match( '/^[a-z0-9_]{1,40}$/', $key ) || ! in_array( $type, array( 'text', 'email', 'url', 'number', 'textarea' ), true ) ) {
 			return;
 		}
-		$label = isset( $field['label'] ) ? (string) $field['label'] : $key;
-		$help  = isset( $field['help'] ) ? (string) $field['help'] : '';
-		$name  = Plugin::OPTION . '[capabilities][' . $id . '][' . $key . ']';
-		$value = isset( $row[ $key ] ) && is_scalar( $row[ $key ] ) ? (string) $row[ $key ] : '';
+		$label       = isset( $field['label'] ) ? (string) $field['label'] : $key;
+		$help        = isset( $field['help'] ) ? (string) $field['help'] : '';
+		$placeholder = isset( $field['placeholder'] ) ? (string) $field['placeholder'] : '';
+		$width       = isset( $field['width'] ) ? (int) $field['width'] : 0;
+		$name        = Plugin::OPTION . '[capabilities][' . $id . '][' . $key . ']';
+		$value       = isset( $row[ $key ] ) && is_scalar( $row[ $key ] ) ? (string) $row[ $key ] : '';
+		if ( ! empty( $field['blank_zero'] ) && '0' === $value ) {
+			$value = '';
+		}
 		echo '<tr><th scope="row"><label for="fd-cap-' . esc_attr( $id . '-' . $key ) . '">' . esc_html( $label ) . '</label></th><td>';
 		if ( 'textarea' === $type ) {
 			echo '<textarea id="fd-cap-' . esc_attr( $id . '-' . $key ) . '" class="large-text" rows="3" name="' . esc_attr( $name ) . '">' . esc_textarea( $value ) . '</textarea>';
@@ -1059,7 +1064,14 @@ JS;
 			echo '<input id="fd-cap-' . esc_attr( $id . '-' . $key ) . '" type="number" min="0" class="small-text" name="' . esc_attr( $name ) . '" value="' . esc_attr( $shown ) . '">';
 		} else {
 			$input = 'email' === $type || 'url' === $type ? $type : 'text';
-			echo '<input id="fd-cap-' . esc_attr( $id . '-' . $key ) . '" type="' . esc_attr( $input ) . '" class="regular-text" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '">';
+			$extra = '';
+			if ( '' !== $placeholder ) {
+				$extra .= ' placeholder="' . esc_attr( $placeholder ) . '"';
+			}
+			if ( $width >= 4 && $width <= 24 ) {
+				$extra .= ' style="width:' . $width . 'em"';
+			}
+			echo '<input id="fd-cap-' . esc_attr( $id . '-' . $key ) . '" type="' . esc_attr( $input ) . '" class="regular-text" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '"' . $extra . '>';
 		}
 		if ( '' !== $help ) {
 			echo '<p class="description">' . esc_html( $help ) . '</p>';

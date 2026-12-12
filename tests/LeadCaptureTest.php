@@ -85,3 +85,14 @@ $site->set( 'lim_lead_' . $day, Lead::PER_SITE, 86400 );
 check( ! LeadCapture::withinLimit( new Limits( $site ), 'someone-new', $day ), 'the site-wide cap stops a lead before it counts against that visitor' );
 check( null === $site->get( 'lim_lead_' . $day . '_someone-new' ), 'a refused site-wide lead does not increment the visitor bucket' );
 check( array( 'lead_' . $day . '_ada', Lead::PER_VISITOR ) === Lead::buckets( 'ada', $day )[0], 'the visitor bucket name is the one the limit uses' );
+
+check( '4a448d5' === LeadCapture::contactFormId( '4a448d5' ), 'a contact form 7 hash id is kept' );
+check( '4a448d5' === LeadCapture::contactFormId( '  4A448D5 ' ), 'a hash id is trimmed and lowercased' );
+check( '4a448d5' !== LeadCapture::contactFormId( '44485' ) && '44485' !== LeadCapture::contactFormId( '4a448d5' ), 'hex letters in a hash id are not stripped' );
+check( '42' === LeadCapture::contactFormId( ' 42 ' ), 'a numeric contact form 7 id is kept' );
+check( '42' === LeadCapture::contactFormId( '0042' ), 'a short numeric id drops leading zeros' );
+check( '0123456' === LeadCapture::contactFormId( ' 0123456 ' ), 'a digit-only hash keeps its leading zero' );
+check( '10000000' === LeadCapture::contactFormId( '10000001' ), 'a numeric id stays inside the existing cap' );
+check( '' === LeadCapture::contactFormId( '' ) && '' === LeadCapture::contactFormId( '   ' ) && '' === LeadCapture::contactFormId( '0' ), 'an empty, blank, or zero form id is dropped' );
+check( '' === LeadCapture::contactFormId( '4a448d5!' ) && '' === LeadCapture::contactFormId( 'form-1' ) && '' === LeadCapture::contactFormId( '4a448g5' ), 'a form id with invalid characters is rejected' );
+check( null === LeadCapture::contactForm( '4a448d5' ) && null === LeadCapture::contactForm( '42' ) && null === LeadCapture::contactForm( 'nope' ), 'form lookup does nothing when contact form 7 is not loaded' );

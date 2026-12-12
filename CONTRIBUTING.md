@@ -33,7 +33,7 @@ Until everyone on a merged pull request has signed, it isn't ported to doorman-s
 ## Pull requests
 
 - Keep each pull request to one change, and describe what a user sees before and after it.
-- Run the tests before you push: `php tests/run.php`, `node tests/widget-links.test.mjs`, `node tests/widget-cart.test.mjs`, `node tests/widget-window.test.mjs`, and `node tests/widget-voice.test.mjs`. `scripts/build-zip.sh` checks that the plugin version strings match.
+- Run the tests before you push: `php tests/run.php`, `node tests/widget-links.test.mjs`, `node tests/widget-cart.test.mjs`, `node tests/widget-window.test.mjs`, `node tests/widget-voice.test.mjs`, and `node tests/widget-composer.test.mjs`. `scripts/build-zip.sh` checks that the plugin version strings match.
 - Don't commit keys, tokens or site data.
 
 Copyright (C) 2026 Arnaud Budkiewicz.

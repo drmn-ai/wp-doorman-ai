@@ -146,7 +146,7 @@ After a lead row is saved, Doorman.ai fires `doorman_ai_lead_captured` with the 
 
 A webhook, when set, is an `https` URL. The JSON body is filterable with `doorman_ai_lead_webhook_payload`. Private and loopback addresses are refused.
 
-When a form id is set, these actions fire with the lead and the form id:
+When a form id is set, these actions fire with the lead and the form id. The Contact Form 7 id is a hash such as `4a448d5` (Contact Form 7 5.8 and newer) or a legacy numeric post id. A hash that contains a letter, or a digit-only hash with a leading zero such as `0123456`, is passed to the action as that string. An all-digit id with no leading zero is still passed as an integer, so an existing listener keeps the same type. WPForms, Gravity Forms, and Fluent Forms stay numeric.
 
 | Setting | Action | Optional storage |
 |---|---|---|
